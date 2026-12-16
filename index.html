@@ -222,6 +222,10 @@
             <input type="text" id="regStoreName" class="filter-input" placeholder="e.g. Jay Mataji Provision Store" required />
           </div>
           <div class="form-field">
+            <label for="regStoreHandle">Short Link Handle (optional)</label>
+            <input type="text" id="regStoreHandle" class="filter-input" placeholder="e.g. jay-mataji (becomes /jay-mataji)" />
+          </div>
+          <div class="form-field">
             <label for="regStoreArea">Area / Address *</label>
             <input type="text" id="regStoreArea" class="filter-input" placeholder="e.g. Navrangpura, Ahmedabad" required />
           </div>
@@ -264,10 +268,26 @@
       <section class="portal-card">
         <div class="portal-inv-header">
           <div>
-            <h2>Manage Store Inventory</h2>
-            <p class="portal-sub">Select which catalogue items are available in your store.</p>
+            <h2>Manage Store &amp; Orders</h2>
+            <p class="portal-sub">Configure delivery/takeaway, inventory, and notify customers when orders are ready.</p>
           </div>
           <select id="portalStoreSelect" class="filter-input" style="max-width: 260px;"></select>
+        </div>
+
+        <div class="portal-fulfill-row">
+          <label class="toggle-row">
+            <input type="checkbox" id="portalSupportsDelivery" />
+            <span>Home Delivery</span>
+          </label>
+          <label class="toggle-row">
+            <input type="checkbox" id="portalSupportsTakeaway" />
+            <span>Self Takeaway</span>
+          </label>
+        </div>
+
+        <div class="portal-orders-box">
+          <h3 style="margin: 0 0 8px; font-size: 0.96rem;">Recent Orders (1-Click Ready Notify)</h3>
+          <div id="portalOrdersList" class="portal-orders-list"></div>
         </div>
 
         <div class="portal-preset-bar">
@@ -326,9 +346,25 @@
       <div id="cartItemsList" class="cart-items-list"></div>
 
       <div id="cartFooter" class="cart-drawer-footer hidden">
-        <div class="fulfillment-toggle">
-          <button type="button" class="fulfill-btn active" data-fulfill="delivery">Home Delivery</button>
-          <button type="button" class="fulfill-btn" data-fulfill="takeaway">Self Takeaway</button>
+        <div id="fulfillmentToggle" class="fulfillment-toggle">
+          <button type="button" id="fulfillDeliveryBtn" class="fulfill-btn active" data-fulfill="delivery">Home Delivery</button>
+          <button type="button" id="fulfillTakeawayBtn" class="fulfill-btn" data-fulfill="takeaway">Self Takeaway</button>
+        </div>
+
+        <div class="cart-note-wrap">
+          <label for="customerPhoneInput">Your WhatsApp / Phone Number *</label>
+          <input type="tel" id="customerPhoneInput" class="filter-input" placeholder="e.g. 919876543210 (10+ digits)" required />
+        </div>
+
+        <div id="pickupSlotWrap" class="cart-note-wrap hidden">
+          <label for="pickupTimeSelect">Preferred Pickup Time</label>
+          <select id="pickupTimeSelect" class="filter-input">
+            <option value="In 15 mins">In 15 mins</option>
+            <option value="In 30 mins" selected>In 30 mins</option>
+            <option value="In 1 hour">In 1 hour</option>
+            <option value="Evening (5–8 PM)">Evening (5–8 PM)</option>
+            <option value="Custom (see note)">Custom (see note below)</option>
+          </select>
         </div>
 
         <div class="cart-note-wrap">
@@ -342,10 +378,17 @@
         </div>
         <div id="cartSavingsRow" class="cart-savings hidden"></div>
 
-        <label class="toggle-row" style="font-size: 0.82rem; margin-bottom: 10px;">
+        <label class="toggle-row" style="font-size: 0.82rem; margin-bottom: 8px;">
           <input type="checkbox" id="upiPaidCheckbox" />
           <span>I completed UPI pre-payment</span>
         </label>
+
+        <div id="upiTxnWrap" class="cart-note-wrap hidden">
+          <label for="upiTxnInput">UPI Transaction ID / Ref (attach screenshot in WhatsApp)</label>
+          <input type="text" id="upiTxnInput" class="filter-input" placeholder="e.g. 435128901234" />
+        </div>
+
+        <p id="cartValidationMsg" class="cart-validation-msg hidden"></p>
 
         <div class="cart-checkout-stack">
           <a id="upiPayBtn" href="#" target="_blank" rel="noopener noreferrer" class="upi-pay-btn">

@@ -12,6 +12,8 @@ const {
   haversineKm,
   loadStores,
   saveStores,
+  loadOrders,
+  saveOrders,
   buildUpiPayUrl,
 } = window.StoreRegistry;
 
@@ -113,6 +115,7 @@ const els = {
   storesDirectoryGrid: document.getElementById("storesDirectoryGrid"),
   registerStoreForm: document.getElementById("registerStoreForm"),
   regStoreName: document.getElementById("regStoreName"),
+  regStoreHandle: document.getElementById("regStoreHandle"),
   regStoreArea: document.getElementById("regStoreArea"),
   regStoreWhatsapp: document.getElementById("regStoreWhatsapp"),
   regStoreUpi: document.getElementById("regStoreUpi"),
@@ -122,6 +125,9 @@ const els = {
   regIncludeCommon: document.getElementById("regIncludeCommon"),
   regSuccessBox: document.getElementById("regSuccessBox"),
   portalStoreSelect: document.getElementById("portalStoreSelect"),
+  portalSupportsDelivery: document.getElementById("portalSupportsDelivery"),
+  portalSupportsTakeaway: document.getElementById("portalSupportsTakeaway"),
+  portalOrdersList: document.getElementById("portalOrdersList"),
   addCommonPresetBtn: document.getElementById("addCommonPresetBtn"),
   portalCatalogueSearch: document.getElementById("portalCatalogueSearch"),
   portalSelectedCount: document.getElementById("portalSelectedCount"),
@@ -138,12 +144,21 @@ const els = {
   cartDrawerSubtitle: document.getElementById("cartDrawerSubtitle"),
   cartItemsList: document.getElementById("cartItemsList"),
   cartFooter: document.getElementById("cartFooter"),
+  fulfillmentToggle: document.getElementById("fulfillmentToggle"),
+  fulfillDeliveryBtn: document.getElementById("fulfillDeliveryBtn"),
+  fulfillTakeawayBtn: document.getElementById("fulfillTakeawayBtn"),
   fulfillBtns: document.querySelectorAll(".fulfill-btn"),
+  customerPhoneInput: document.getElementById("customerPhoneInput"),
+  pickupSlotWrap: document.getElementById("pickupSlotWrap"),
+  pickupTimeSelect: document.getElementById("pickupTimeSelect"),
   orderNoteLabel: document.getElementById("orderNoteLabel"),
   orderNoteInput: document.getElementById("orderNoteInput"),
   cartTotalAmount: document.getElementById("cartTotalAmount"),
   cartSavingsRow: document.getElementById("cartSavingsRow"),
   upiPaidCheckbox: document.getElementById("upiPaidCheckbox"),
+  upiTxnWrap: document.getElementById("upiTxnWrap"),
+  upiTxnInput: document.getElementById("upiTxnInput"),
+  cartValidationMsg: document.getElementById("cartValidationMsg"),
   upiPayBtn: document.getElementById("upiPayBtn"),
   upiPayLabel: document.getElementById("upiPayLabel"),
   clearCartBtn: document.getElementById("clearCartBtn"),
@@ -192,9 +207,33 @@ function getActiveStore() {
 }
 
 function getStoreShareUrl(slug) {
-  const url = new URL(window.location.href);
-  url.hash = `store=${encodeURIComponent(slug)}`;
-  return url.toString();
+  return `${window.location.origin}/${encodeURIComponent(slug)}`;
+}
+
+async function copyTextSilently(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // fall through to textarea copy
+    }
+  }
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.setAttribute("readonly", "");
+  ta.style.position = "fixed";
+  ta.style.left = "-9999px";
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try {
+    ok = document.execCommand("copy");
+  } catch {
+    ok = false;
+  }
+  document.body.removeChild(ta);
+  return ok;
 }
 
 function readCache(key) {
@@ -284,7 +323,9 @@ function selectStore(slug) {
     renderCartUI();
   }
   state.activeStoreSlug = found.slug;
-  window.location.hash = `store=${encodeURIComponent(found.slug)}`;
+  if (window.history && window.history.replaceState) {
+    window.history.replaceState(null, "", `/${encodeURIComponent(found.slug)}`);
+  }
   state.page = 1;
   renderActiveStoreBanner();
   switchView("storefront");
@@ -599,18 +640,52 @@ function getCartTotals() {
   return { itemCount, totalAmount, savings: Math.max(0, totalMrp - totalAmount) };
 }
 
+function syncFulfillmentOptionsUI(store) {
+  const canDeliver = Boolean(store.supportsDelivery);
+  const canTakeaway = Boolean(store.supportsTakeaway);
+
+  els.fulfillDeliveryBtn.classList.toggle("hidden", !canDeliver);
+  els.fulfillTakeawayBtn.classList.toggle("hidden", !canTakeaway);
+
+  if (canDeliver && !canTakeaway) {
+    state.fulfillment = "delivery";
+  } else if (!canDeliver && canTakeaway) {
+    state.fulfillment = "takeaway";
+  }
+
+  els.fulfillDeliveryBtn.classList.toggle("active", state.fulfillment === "delivery");
+  els.fulfillTakeawayBtn.classList.toggle("active", state.fulfillment === "takeaway");
+  els.pickupSlotWrap.classList.toggle("hidden", state.fulfillment !== "takeaway");
+
+  if (state.fulfillment === "takeaway") {
+    els.orderNoteLabel.textContent = "Pickup Note (optional)";
+    els.orderNoteInput.placeholder = "e.g. Call me 5 mins before ready";
+  } else {
+    els.orderNoteLabel.textContent = "Delivery Address / Note";
+    els.orderNoteInput.placeholder = "e.g. Flat 402, Green Park";
+  }
+}
+
 function buildWhatsAppUrl() {
   const store = getActiveStore();
   const phone = String(store.whatsapp || "918866697016").replace(/\D/g, "");
   const entries = Object.values(state.cart);
   const { itemCount, totalAmount } = getCartTotals();
   const modeLabel = state.fulfillment === "takeaway" ? "Self Takeaway (Pick up when ready)" : "Home Delivery";
+  const customerPhone = els.customerPhoneInput.value.replace(/\D/g, "");
 
   const lines = [
     `Hello *${store.name}*! I would like to place an order:`,
     `Mode: ${modeLabel}`,
-    "",
   ];
+  if (customerPhone) {
+    lines.push(`Customer Phone: +${customerPhone}`);
+  }
+  if (state.fulfillment === "takeaway") {
+    lines.push(`Preferred Pickup Time: ${els.pickupTimeSelect.value}`);
+  }
+  lines.push("");
+
   entries.forEach((entry, idx) => {
     const p = entry.product;
     const lineTotal = (Number(p.price) || 0) * entry.qty;
@@ -621,7 +696,13 @@ function buildWhatsAppUrl() {
   lines.push("");
   lines.push(`Total Items: ${itemCount}`);
   lines.push(`Total Amount: ${formatINR(totalAmount)}`);
-  lines.push(`UPI Pre-Payment (${store.upiId}): ${els.upiPaidCheckbox.checked ? "Paid" : "Pay on delivery / pending"}`);
+
+  if (els.upiPaidCheckbox.checked) {
+    const txn = els.upiTxnInput.value.trim();
+    lines.push(`UPI Pre-Payment (${store.upiId}): Paid${txn ? ` (Txn ID: ${txn})` : " (Screenshot attached)"}`);
+  } else {
+    lines.push(`UPI Pre-Payment (${store.upiId}): Pay on delivery / pending`);
+  }
 
   const note = els.orderNoteInput.value.trim();
   if (note) {
@@ -659,6 +740,8 @@ function renderCartUI() {
   }
 
   els.cartFooter.classList.remove("hidden");
+  syncFulfillmentOptionsUI(store);
+  els.upiTxnWrap.classList.toggle("hidden", !els.upiPaidCheckbox.checked);
   els.cartItemsList.innerHTML = entries
     .map(({ qty, product }) => `
       <div class="cart-item-row">
@@ -726,11 +809,45 @@ function renderStoresDirectory() {
 }
 
 // Shopkeeper Portal
+function renderPortalOrders(store) {
+  const orders = loadOrders().filter((o) => o.storeSlug === store.slug);
+  if (orders.length === 0) {
+    els.portalOrdersList.innerHTML = `<div style="font-size:0.8rem; color:var(--text-muted);">No orders placed yet for ${escapeHtml(store.name)}.</div>`;
+    return;
+  }
+
+  els.portalOrdersList.innerHTML = orders
+    .slice()
+    .reverse()
+    .map((o) => {
+      const readyMsg = `Hello! Your order from *${store.name}* (${formatINR(o.totalAmount)}) is READY for ${o.fulfillment === "takeaway" ? "pickup" : "delivery"}!`;
+      const waNotifyUrl = `https://wa.me/${String(o.customerPhone).replace(/\D/g, "")}?text=${encodeURIComponent(readyMsg)}`;
+      return `
+        <div class="portal-order-card">
+          <div>
+            <strong>+${escapeHtml(o.customerPhone)}</strong> • ${o.fulfillment === "takeaway" ? "Self Takeaway" : "Home Delivery"} • <strong>${formatINR(o.totalAmount)}</strong>
+            <div style="font-size:0.74rem; color:var(--text-muted);">
+              ${escapeHtml(o.summary)}${o.upiTxn ? ` • UPI Ref: ${escapeHtml(o.upiTxn)}` : ""}
+            </div>
+          </div>
+          <a href="${escapeHtml(waNotifyUrl)}" target="_blank" rel="noopener noreferrer" class="btn-secondary" style="text-decoration:none; display:inline-flex; align-items:center; height:32px; font-size:0.78rem;">
+            Notify Ready on WhatsApp
+          </a>
+        </div>
+      `;
+    })
+    .join("");
+}
+
 function renderPortalInventory() {
   const store =
     state.stores.find((s) => s.slug === els.portalStoreSelect.value) ||
     getActiveStore();
   state.portalStoreSlug = store.slug;
+
+  els.portalSupportsDelivery.checked = Boolean(store.supportsDelivery);
+  els.portalSupportsTakeaway.checked = Boolean(store.supportsTakeaway);
+  renderPortalOrders(store);
 
   const q = els.portalCatalogueSearch.value.trim().toLowerCase();
   const allProducts = Array.from(state.cachedProducts.values());
@@ -837,13 +954,9 @@ els.retryBtn.addEventListener("click", () => {
 });
 els.copyStoreLinkBtn.addEventListener("click", async () => {
   const url = getStoreShareUrl(getActiveStore().slug);
-  try {
-    await navigator.clipboard.writeText(url);
-    els.copyStoreLinkBtn.textContent = "Copied!";
-    setTimeout(() => (els.copyStoreLinkBtn.textContent = "Copy Store Link"), 1800);
-  } catch {
-    prompt("Copy this store link:", url);
-  }
+  await copyTextSilently(url);
+  els.copyStoreLinkBtn.textContent = "Copied ✓";
+  setTimeout(() => (els.copyStoreLinkBtn.textContent = "Copy Store Link"), 1800);
 });
 
 let searchTimer = null;
@@ -1008,13 +1121,14 @@ els.detectLocationBtn.addEventListener("click", () => {
 els.registerStoreForm.addEventListener("submit", (e) => {
   e.preventDefault();
   const name = els.regStoreName.value.trim();
+  const customHandle = els.regStoreHandle.value.trim();
   const area = els.regStoreArea.value.trim();
   const whatsapp = els.regStoreWhatsapp.value.replace(/\D/g, "");
   const upiId = els.regStoreUpi.value.trim();
   const mapsUrl = els.regStoreMaps.value.trim();
   if (!name || !area || !whatsapp || !upiId || !mapsUrl) return;
 
-  let slug = slugifyStoreName(name) || `store-${Date.now()}`;
+  let slug = slugifyStoreName(customHandle || name) || `store-${Date.now()}`;
   if (state.stores.some((s) => s.slug === slug)) {
     slug = `${slug}-${Math.floor(100 + Math.random() * 900)}`;
   }
@@ -1059,6 +1173,25 @@ els.registerStoreForm.addEventListener("submit", (e) => {
 
 els.portalStoreSelect.addEventListener("change", renderPortalInventory);
 els.portalCatalogueSearch.addEventListener("input", renderPortalInventory);
+
+function updatePortalStoreFulfillment() {
+  const store = state.stores.find((s) => s.slug === els.portalStoreSelect.value);
+  if (!store) return;
+  store.supportsDelivery = els.portalSupportsDelivery.checked;
+  store.supportsTakeaway = els.portalSupportsTakeaway.checked;
+  if (!store.supportsDelivery && !store.supportsTakeaway) {
+    store.supportsTakeaway = true;
+    els.portalSupportsTakeaway.checked = true;
+  }
+  saveStores(state.stores);
+  if (store.slug === getActiveStore().slug) {
+    renderActiveStoreBanner();
+    renderCartUI();
+  }
+}
+
+els.portalSupportsDelivery.addEventListener("change", updatePortalStoreFulfillment);
+els.portalSupportsTakeaway.addEventListener("change", updatePortalStoreFulfillment);
 
 els.addCommonPresetBtn.addEventListener("click", () => {
   const store = state.stores.find((s) => s.slug === els.portalStoreSelect.value);
@@ -1118,16 +1251,18 @@ els.cartDrawerBackdrop.addEventListener("click", (e) => {
 els.fulfillBtns.forEach((btn) => {
   btn.addEventListener("click", () => {
     state.fulfillment = btn.dataset.fulfill;
-    els.fulfillBtns.forEach((b) => b.classList.toggle("active", b === btn));
-    if (state.fulfillment === "takeaway") {
-      els.orderNoteLabel.textContent = "Pickup Time / Note";
-      els.orderNoteInput.placeholder = "e.g. Will pick up at 6:30 PM";
-    } else {
-      els.orderNoteLabel.textContent = "Delivery Address / Note";
-      els.orderNoteInput.placeholder = "e.g. Flat 402, Green Park";
-    }
+    syncFulfillmentOptionsUI(getActiveStore());
     els.whatsappCheckoutBtn.href = buildWhatsAppUrl();
   });
+});
+
+els.customerPhoneInput.addEventListener("input", () => {
+  els.cartValidationMsg.classList.add("hidden");
+  els.whatsappCheckoutBtn.href = buildWhatsAppUrl();
+});
+
+els.pickupTimeSelect.addEventListener("change", () => {
+  els.whatsappCheckoutBtn.href = buildWhatsAppUrl();
 });
 
 els.orderNoteInput.addEventListener("input", () => {
@@ -1135,7 +1270,41 @@ els.orderNoteInput.addEventListener("input", () => {
 });
 
 els.upiPaidCheckbox.addEventListener("change", () => {
+  els.upiTxnWrap.classList.toggle("hidden", !els.upiPaidCheckbox.checked);
   els.whatsappCheckoutBtn.href = buildWhatsAppUrl();
+});
+
+els.upiTxnInput.addEventListener("input", () => {
+  els.whatsappCheckoutBtn.href = buildWhatsAppUrl();
+});
+
+els.whatsappCheckoutBtn.addEventListener("click", (e) => {
+  const customerPhone = els.customerPhoneInput.value.replace(/\D/g, "");
+  if (customerPhone.length < 10) {
+    e.preventDefault();
+    els.cartValidationMsg.textContent = "Please enter your 10+ digit WhatsApp / phone number before ordering.";
+    els.cartValidationMsg.classList.remove("hidden");
+    els.customerPhoneInput.focus();
+    return;
+  }
+
+  els.cartValidationMsg.classList.add("hidden");
+  els.whatsappCheckoutBtn.href = buildWhatsAppUrl();
+
+  const store = getActiveStore();
+  const { itemCount, totalAmount } = getCartTotals();
+  const orders = loadOrders();
+  orders.push({
+    id: `ord-${Date.now()}`,
+    storeSlug: store.slug,
+    customerPhone,
+    fulfillment: state.fulfillment,
+    totalAmount,
+    summary: `${itemCount} item(s)${state.fulfillment === "takeaway" ? ` • Pickup: ${els.pickupTimeSelect.value}` : ""}`,
+    upiTxn: els.upiPaidCheckbox.checked ? els.upiTxnInput.value.trim() : "",
+    createdAt: new Date().toISOString(),
+  });
+  saveOrders(orders);
 });
 
 els.clearCartBtn.addEventListener("click", () => {
@@ -1146,7 +1315,12 @@ els.clearCartBtn.addEventListener("click", () => {
 });
 
 // Boot
-function initFromHash() {
+function initFromPathOrHash() {
+  const pathSlug = decodeURIComponent(window.location.pathname.replace(/^\/+|\/+$/g, ""));
+  if (pathSlug && state.stores.some((s) => s.slug === pathSlug)) {
+    state.activeStoreSlug = pathSlug;
+    return;
+  }
   const hash = window.location.hash || "";
   const storeMatch = hash.match(/store=([^&]+)/);
   if (storeMatch) {
@@ -1160,7 +1334,7 @@ function initFromHash() {
   }
 }
 
-initFromHash();
+initFromPathOrHash();
 renderActiveStoreBanner();
 renderCartUI();
 loadProducts();

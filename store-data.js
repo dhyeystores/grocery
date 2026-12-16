@@ -1,6 +1,7 @@
 // Store Registry, Common Essentials Preset, Geo-distance, UPI & WhatsApp helpers
 (() => {
 const STORAGE_STORES_KEY = "freshcart_stores_v1";
+const STORAGE_ORDERS_KEY = "freshcart_orders_v1";
 
 // Curated "Most Common Products" preset so shopkeepers don't start from scratch
 const COMMON_PRODUCTS_PRESET = [
@@ -257,6 +258,20 @@ function saveStores(stores) {
   localStorage.setItem(STORAGE_STORES_KEY, JSON.stringify(stores));
 }
 
+function loadOrders() {
+  try {
+    const raw = localStorage.getItem(STORAGE_ORDERS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveOrders(orders) {
+  localStorage.setItem(STORAGE_ORDERS_KEY, JSON.stringify(orders));
+}
+
 function buildUpiPayUrl(upiId, amount) {
   const cleanUpi = String(upiId || "").trim();
   const cleanAmount = Math.max(0, Math.round(Number(amount) || 0));
@@ -271,6 +286,8 @@ window.StoreRegistry = {
   haversineKm,
   loadStores,
   saveStores,
+  loadOrders,
+  saveOrders,
   buildUpiPayUrl,
 };
 })();
