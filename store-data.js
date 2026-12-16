@@ -1,5 +1,5 @@
 // Store Registry, Common Essentials Preset, Geo-distance, UPI & WhatsApp helpers
-
+(() => {
 const STORAGE_STORES_KEY = "freshcart_stores_v1";
 
 // Curated "Most Common Products" preset so shopkeepers don't start from scratch
@@ -273,3 +273,4 @@ window.StoreRegistry = {
   saveStores,
   buildUpiPayUrl,
 };
+})();
