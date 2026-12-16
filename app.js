@@ -36,7 +36,11 @@ const FALLBACK_CATEGORIES = [
 ];
 
 const state = {
-  view: "storefront", // storefront | stores | portal
+  view: "storefront", // storefront | stores | portal | admin
+  apiMode: false,
+  adminPin: sessionStorage.getItem("freshcart_admin_pin") || "",
+  settings: { platform_name: "FreshCart", announcement: "", support_whatsapp: "918866697016" },
+  orders: loadOrders(),
   stores: loadStores(),
   activeStoreSlug: "",
   portalStoreSlug: "",
@@ -74,7 +78,43 @@ const els = {
     storefront: document.getElementById("view-storefront"),
     stores: document.getElementById("view-stores"),
     portal: document.getElementById("view-portal"),
+    admin: document.getElementById("view-admin"),
   },
+  announcementBar: document.getElementById("announcementBar"),
+  adminLockCard: document.getElementById("adminLockCard"),
+  adminLoginForm: document.getElementById("adminLoginForm"),
+  adminPinInput: document.getElementById("adminPinInput"),
+  adminAuthError: document.getElementById("adminAuthError"),
+  adminDashboard: document.getElementById("adminDashboard"),
+  adminDbStatus: document.getElementById("adminDbStatus"),
+  adminReseedBtn: document.getElementById("adminReseedBtn"),
+  adminLockBtn: document.getElementById("adminLockBtn"),
+  adminStatsGrid: document.getElementById("adminStatsGrid"),
+  adminSettingsForm: document.getElementById("adminSettingsForm"),
+  setPlatformName: document.getElementById("setPlatformName"),
+  setAnnouncement: document.getElementById("setAnnouncement"),
+  setSupportWa: document.getElementById("setSupportWa"),
+  adminProdFormTitle: document.getElementById("adminProdFormTitle"),
+  adminProductForm: document.getElementById("adminProductForm"),
+  admProdId: document.getElementById("admProdId"),
+  admProdName: document.getElementById("admProdName"),
+  admProdBrand: document.getElementById("admProdBrand"),
+  admProdVariant: document.getElementById("admProdVariant"),
+  admProdPrice: document.getElementById("admProdPrice"),
+  admProdMrp: document.getElementById("admProdMrp"),
+  admProdInventory: document.getElementById("admProdInventory"),
+  admProdCat: document.getElementById("admProdCat"),
+  admProdImg: document.getElementById("admProdImg"),
+  admProdSoldOut: document.getElementById("admProdSoldOut"),
+  admProdCommon: document.getElementById("admProdCommon"),
+  admProdResetBtn: document.getElementById("admProdResetBtn"),
+  admProdCount: document.getElementById("admProdCount"),
+  admProdSearch: document.getElementById("admProdSearch"),
+  adminProductsList: document.getElementById("adminProductsList"),
+  admStoreCount: document.getElementById("admStoreCount"),
+  adminStoresList: document.getElementById("adminStoresList"),
+  admOrderCount: document.getElementById("admOrderCount"),
+  adminOrdersList: document.getElementById("adminOrdersList"),
   headerStats: document.getElementById("headerStats"),
   statProducts: document.getElementById("statProducts"),
   statBrands: document.getElementById("statBrands"),
@@ -260,13 +300,45 @@ function writeCache(key, data) {
   }
 }
 
-async function fetchJson(path) {
-  const res = await fetch(`${API_BASE}${path}`);
+async function fetchJson(path, options = {}) {
+  const isLocalApi = path.startsWith("/api/");
+  const url = isLocalApi ? path : `${API_BASE}${path}`;
+  const res = await fetch(url, options);
   const data = await res.json().catch(() => ({}));
   if (!res.ok || data.error) {
-    throw new Error(data.error || `HTTP ${res.status}`);
+    throw new Error(data.detail || data.error || `HTTP ${res.status}`);
   }
   return data;
+}
+
+async function apiAdmin(path, options = {}) {
+  return fetchJson(path, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      "X-Admin-Pin": state.adminPin,
+      ...(options.headers || {}),
+    },
+  });
+}
+
+function applySiteSettings(settings) {
+  state.settings = { ...state.settings, ...(settings || {}) };
+  const name = state.settings.platform_name || "FreshCart";
+  const titleEl = document.querySelector(".logo-title");
+  if (titleEl) {
+    const mid = Math.ceil(name.length / 2);
+    titleEl.innerHTML = `${escapeHtml(name.slice(0, mid))}<span class="accent">${escapeHtml(name.slice(mid))}</span>`;
+  }
+  document.title = `${name} — Local Stores & Grocery Catalogue`;
+  if (els.announcementBar) {
+    if (state.settings.announcement) {
+      els.announcementBar.textContent = state.settings.announcement;
+      els.announcementBar.classList.remove("hidden");
+    } else {
+      els.announcementBar.classList.add("hidden");
+    }
+  }
 }
 
 function cacheProducts(list) {
@@ -292,6 +364,7 @@ function switchView(viewName) {
 
   if (viewName === "stores") renderStoresDirectory();
   if (viewName === "portal") renderPortalInventory();
+  if (viewName === "admin") initAdminView();
 }
 
 function syncStoreSelectors() {
@@ -341,6 +414,18 @@ function selectStore(slug) {
 
 // Stats & Categories
 async function loadStats() {
+  if (state.apiMode) {
+    try {
+      const stats = await fetchJson("/api/stats");
+      els.statProducts.textContent = Number(stats.total_products || 0).toLocaleString("en-IN");
+      els.statBrands.textContent = Number(stats.total_brands || 0).toLocaleString("en-IN");
+      els.statCategories.textContent = Number(stats.total_categories || 0).toLocaleString("en-IN");
+      els.headerStats.textContent = `${Number(stats.total_products || 0).toLocaleString("en-IN")} catalogue items`;
+      return;
+    } catch {
+      // fall through
+    }
+  }
   let stats = readCache(STORAGE_STATS_CACHE);
   if (!stats) {
     try {
@@ -357,6 +442,16 @@ async function loadStats() {
 }
 
 async function loadCategories() {
+  if (state.apiMode) {
+    try {
+      const data = await fetchJson("/api/categories");
+      state.categories = Array.isArray(data.categories) ? data.categories : [];
+      renderCategories();
+      return;
+    } catch {
+      // fall through
+    }
+  }
   let categories = readCache(STORAGE_CATS_CACHE);
   if (!categories) {
     try {
@@ -431,6 +526,18 @@ function matchesFilters(p, ignoreStore = false) {
 }
 
 async function warmMasterCatalogue() {
+  if (state.apiMode) {
+    try {
+      const data = await fetchJson("/api/products?page=1&limit=200");
+      if (Array.isArray(data.products)) {
+        state.cachedProducts.clear();
+        cacheProducts(data.products);
+        return;
+      }
+    } catch {
+      // fall through
+    }
+  }
   try {
     const data = await fetchJson("/products?page=1&limit=20");
     if (Array.isArray(data.products)) {
@@ -1165,7 +1272,7 @@ els.detectLocationBtn.addEventListener("click", () => {
 });
 
 // Shopkeeper Portal: Register Store
-els.registerStoreForm.addEventListener("submit", (e) => {
+els.registerStoreForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   const name = els.regStoreName.value.trim();
   const customHandle = els.regStoreHandle.value.trim();
@@ -1175,41 +1282,67 @@ els.registerStoreForm.addEventListener("submit", (e) => {
   const mapsUrl = els.regStoreMaps.value.trim();
   if (!name || !area || !whatsapp || !upiId || !mapsUrl) return;
 
-  let slug = slugifyStoreName(customHandle || name) || `store-${Date.now()}`;
-  if (state.stores.some((s) => s.slug === slug)) {
-    slug = `${slug}-${Math.floor(100 + Math.random() * 900)}`;
-  }
-
-  const { lat, lng } = parseCoordsFromMapsUrl(mapsUrl);
   const productIds = els.regIncludeCommon.checked
-    ? COMMON_PRODUCTS_PRESET.map((p) => String(p.product_id))
+    ? Array.from(state.cachedProducts.values())
+        .filter((p) => p.is_common || COMMON_PRODUCTS_PRESET.some((c) => c.product_id === p.product_id))
+        .map((p) => String(p.product_id))
     : [];
 
-  const newStore = {
-    slug,
-    name,
-    area,
-    whatsapp,
-    upiId,
-    mapsUrl,
-    lat,
-    lng,
-    supportsDelivery: els.regSupportsDelivery.checked,
-    supportsTakeaway: els.regSupportsTakeaway.checked,
-    productIds,
-  };
+  let newStore;
+  if (state.apiMode) {
+    try {
+      newStore = await fetchJson("/api/stores", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name,
+          handle: customHandle,
+          area,
+          whatsapp,
+          upiId,
+          mapsUrl,
+          supportsDelivery: els.regSupportsDelivery.checked,
+          supportsTakeaway: els.regSupportsTakeaway.checked,
+          productIds,
+        }),
+      });
+    } catch (err) {
+      alert(`Failed to register store: ${err.message}`);
+      return;
+    }
+  } else {
+    let slug = slugifyStoreName(customHandle || name) || `store-${Date.now()}`;
+    if (state.stores.some((s) => s.slug === slug)) {
+      slug = `${slug}-${Math.floor(100 + Math.random() * 900)}`;
+    }
+    const { lat, lng } = parseCoordsFromMapsUrl(mapsUrl);
+    newStore = {
+      slug,
+      name,
+      area,
+      whatsapp,
+      upiId,
+      mapsUrl,
+      lat,
+      lng,
+      supportsDelivery: els.regSupportsDelivery.checked,
+      supportsTakeaway: els.regSupportsTakeaway.checked,
+      isActive: true,
+      productIds,
+    };
+  }
 
   state.stores.push(newStore);
   saveStores(state.stores);
-  state.portalStoreSlug = slug;
+  state.portalStoreSlug = newStore.slug;
   syncStoreSelectors();
   renderPortalInventory();
 
-  const shareUrl = getStoreShareUrl(slug);
+  const shareUrl = getStoreShareUrl(newStore.slug);
   els.regSuccessBox.innerHTML = `
     <strong>${escapeHtml(name)}</strong> is now registered! Share this storefront link with customers:
     <code>${escapeHtml(shareUrl)}</code>
-    <button type="button" class="btn-secondary" data-switch-store="${escapeHtml(slug)}">Open Storefront</button>
+    <button type="button" class="btn-secondary" data-switch-store="${escapeHtml(newStore.slug)}">Open Storefront</button>
   `;
   els.regSuccessBox.classList.remove("hidden");
   els.registerStoreForm.reset();
@@ -1218,19 +1351,35 @@ els.registerStoreForm.addEventListener("submit", (e) => {
   els.regIncludeCommon.checked = true;
 });
 
+async function persistStorePatch(store, patch) {
+  Object.assign(store, patch);
+  saveStores(state.stores);
+  if (state.apiMode) {
+    try {
+      await fetchJson(`/api/stores/${encodeURIComponent(store.slug)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+    } catch {
+      // keep local state
+    }
+  }
+}
+
 els.portalStoreSelect.addEventListener("change", renderPortalInventory);
 els.portalCatalogueSearch.addEventListener("input", renderPortalInventory);
 
-function updatePortalStoreFulfillment() {
+async function updatePortalStoreFulfillment() {
   const store = state.stores.find((s) => s.slug === els.portalStoreSelect.value);
   if (!store) return;
-  store.supportsDelivery = els.portalSupportsDelivery.checked;
-  store.supportsTakeaway = els.portalSupportsTakeaway.checked;
-  if (!store.supportsDelivery && !store.supportsTakeaway) {
-    store.supportsTakeaway = true;
+  let supportsDelivery = els.portalSupportsDelivery.checked;
+  let supportsTakeaway = els.portalSupportsTakeaway.checked;
+  if (!supportsDelivery && !supportsTakeaway) {
+    supportsTakeaway = true;
     els.portalSupportsTakeaway.checked = true;
   }
-  saveStores(state.stores);
+  await persistStorePatch(store, { supportsDelivery, supportsTakeaway });
   if (store.slug === getActiveStore().slug) {
     renderActiveStoreBanner();
     renderCartUI();
@@ -1240,13 +1389,16 @@ function updatePortalStoreFulfillment() {
 els.portalSupportsDelivery.addEventListener("change", updatePortalStoreFulfillment);
 els.portalSupportsTakeaway.addEventListener("change", updatePortalStoreFulfillment);
 
-els.addCommonPresetBtn.addEventListener("click", () => {
+els.addCommonPresetBtn.addEventListener("click", async () => {
   const store = state.stores.find((s) => s.slug === els.portalStoreSelect.value);
   if (!store) return;
   const set = new Set(store.productIds.map(String));
-  for (const p of COMMON_PRODUCTS_PRESET) set.add(String(p.product_id));
-  store.productIds = Array.from(set);
-  saveStores(state.stores);
+  for (const p of state.cachedProducts.values()) {
+    if (p.is_common || COMMON_PRODUCTS_PRESET.some((c) => c.product_id === p.product_id)) {
+      set.add(String(p.product_id));
+    }
+  }
+  await persistStorePatch(store, { productIds: Array.from(set) });
   renderPortalInventory();
   if (store.slug === getActiveStore().slug) {
     renderActiveStoreBanner();
@@ -1254,18 +1406,19 @@ els.addCommonPresetBtn.addEventListener("click", () => {
   }
 });
 
-els.portalInventoryList.addEventListener("click", (e) => {
+els.portalInventoryList.addEventListener("click", async (e) => {
   const btn = e.target.closest("[data-toggle-inv]");
   if (!btn) return;
   const id = String(btn.dataset.toggleInv);
   const store = state.stores.find((s) => s.slug === els.portalStoreSelect.value);
   if (!store) return;
 
-  const idx = store.productIds.indexOf(id);
-  if (idx >= 0) store.productIds.splice(idx, 1);
-  else store.productIds.push(id);
+  const nextIds = [...store.productIds];
+  const idx = nextIds.indexOf(id);
+  if (idx >= 0) nextIds.splice(idx, 1);
+  else nextIds.push(id);
 
-  saveStores(state.stores);
+  await persistStorePatch(store, { productIds: nextIds });
   renderPortalInventory();
   if (store.slug === getActiveStore().slug) {
     renderActiveStoreBanner();
@@ -1340,15 +1493,35 @@ els.whatsappCheckoutBtn.addEventListener("click", (e) => {
 
   const store = getActiveStore();
   const { itemCount, totalAmount } = getCartTotals();
-  const orders = loadOrders();
-  orders.push({
-    id: `ord-${Date.now()}`,
+  const orderPayload = {
     storeSlug: store.slug,
     customerPhone,
     fulfillment: state.fulfillment,
     totalAmount,
     summary: `${itemCount} item(s)${state.fulfillment === "takeaway" ? ` • Pickup: ${els.pickupTimeSelect.value}` : ""}`,
     upiTxn: els.upiPaidCheckbox.checked ? els.upiTxnInput.value.trim() : "",
+    note: els.orderNoteInput.value.trim(),
+    items: Object.values(state.cart).map((x) => ({
+      product_id: x.product.product_id,
+      product_name: x.product.product_name,
+      qty: x.qty,
+      price: x.product.price,
+    })),
+  };
+
+  if (state.apiMode) {
+    fetchJson("/api/orders", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(orderPayload),
+    }).catch(() => {});
+  }
+
+  const orders = loadOrders();
+  orders.push({
+    id: `ord-${Date.now()}`,
+    ...orderPayload,
+    status: "pending",
     createdAt: new Date().toISOString(),
   });
   saveOrders(orders);
@@ -1359,6 +1532,297 @@ els.clearCartBtn.addEventListener("click", () => {
   saveCart();
   renderProducts();
   renderCartUI();
+});
+
+// --- Admin Panel ---
+async function initAdminView() {
+  if (!state.adminPin) {
+    els.adminLockCard.classList.remove("hidden");
+    els.adminDashboard.classList.add("hidden");
+    return;
+  }
+  await loadAdminDashboard();
+}
+
+async function loadAdminDashboard() {
+  if (state.apiMode) {
+    try {
+      const overview = await apiAdmin("/api/admin/overview");
+      els.adminAuthError.classList.add("hidden");
+      els.adminLockCard.classList.add("hidden");
+      els.adminDashboard.classList.remove("hidden");
+
+      const dbLabel =
+        overview.db.mode === "mongodb_atlas"
+          ? `Connected to MongoDB Atlas (${overview.db.database})`
+          : `Local JSON Fallback (${overview.db.database})${overview.db.error ? ` — ${overview.db.error}` : ""}`;
+      els.adminDbStatus.textContent = dbLabel;
+      els.adminStatsGrid.innerHTML = `
+        <div class="admin-stat-card"><span>Products</span><strong>${overview.total_products}</strong></div>
+        <div class="admin-stat-card"><span>Stores</span><strong>${overview.total_stores}</strong></div>
+        <div class="admin-stat-card"><span>Orders</span><strong>${overview.total_orders}</strong></div>
+        <div class="admin-stat-card"><span>Order Volume</span><strong>${formatINR(overview.total_revenue)}</strong></div>
+      `;
+
+      els.setPlatformName.value = overview.settings.platform_name || "FreshCart";
+      els.setAnnouncement.value = overview.settings.announcement || "";
+      els.setSupportWa.value = overview.settings.support_whatsapp || "";
+
+      const [storesRes, ordersRes] = await Promise.all([
+        fetchJson("/api/stores?include_inactive=true"),
+        fetchJson("/api/orders"),
+      ]);
+      state.stores = storesRes.stores || [];
+      state.orders = ordersRes.orders || [];
+      await warmMasterCatalogue();
+      renderAdminLists();
+      return;
+    } catch (err) {
+      state.adminPin = "";
+      sessionStorage.removeItem("freshcart_admin_pin");
+      els.adminAuthError.textContent = err.message || "Invalid PIN";
+      els.adminAuthError.classList.remove("hidden");
+      els.adminLockCard.classList.remove("hidden");
+      els.adminDashboard.classList.add("hidden");
+      return;
+    }
+  }
+
+  if (state.adminPin !== "1234") {
+    state.adminPin = "";
+    els.adminAuthError.textContent = "Invalid PIN (default: 1234)";
+    els.adminAuthError.classList.remove("hidden");
+    return;
+  }
+  els.adminLockCard.classList.add("hidden");
+  els.adminDashboard.classList.remove("hidden");
+  els.adminDbStatus.textContent = "Static Browser Mode (run Python FastAPI backend for MongoDB Atlas)";
+  const orders = loadOrders();
+  const rev = orders.reduce((s, o) => s + (Number(o.totalAmount) || 0), 0);
+  els.adminStatsGrid.innerHTML = `
+    <div class="admin-stat-card"><span>Products</span><strong>${state.cachedProducts.size}</strong></div>
+    <div class="admin-stat-card"><span>Stores</span><strong>${state.stores.length}</strong></div>
+    <div class="admin-stat-card"><span>Orders</span><strong>${orders.length}</strong></div>
+    <div class="admin-stat-card"><span>Order Volume</span><strong>${formatINR(rev)}</strong></div>
+  `;
+  state.orders = orders;
+  renderAdminLists();
+}
+
+function renderAdminLists() {
+  const q = (els.admProdSearch.value || "").trim().toLowerCase();
+  const allProds = Array.from(state.cachedProducts.values());
+  const prods = q
+    ? allProds.filter((p) =>
+        `${p.product_name || ""} ${p.brand || ""} ${p.category_slug || ""}`.toLowerCase().includes(q)
+      )
+    : allProds;
+
+  els.admProdCount.textContent = String(allProds.length);
+  els.adminProductsList.innerHTML = prods
+    .map(
+      (p) => `
+      <div class="portal-inv-item">
+        <img src="${escapeHtml(p.image_url)}" onerror="this.onerror=null;this.src='${FALLBACK_IMG_SVG}'" alt="" />
+        <div class="portal-inv-info">
+          <div class="portal-inv-title">${escapeHtml(p.product_name)}</div>
+          <div class="portal-inv-meta">${escapeHtml(p.category_slug || "general")} • ${formatINR(p.price)} • Stock: ${p.inventory ?? 0} ${p.is_sold_out ? "(Sold Out)" : ""}</div>
+        </div>
+        <button type="button" class="btn-outline" style="height:30px; font-size:0.75rem;" data-adm-edit-prod="${escapeHtml(p.product_id)}">Edit</button>
+        <button type="button" class="btn-outline" style="height:30px; font-size:0.75rem; color:var(--danger);" data-adm-del-prod="${escapeHtml(p.product_id)}">Delete</button>
+      </div>
+    `
+    )
+    .join("");
+
+  els.admStoreCount.textContent = String(state.stores.length);
+  els.adminStoresList.innerHTML = state.stores
+    .map(
+      (s) => `
+      <div class="portal-inv-item">
+        <div class="portal-inv-info">
+          <div class="portal-inv-title">${escapeHtml(s.name)} (${escapeHtml(s.slug)})</div>
+          <div class="portal-inv-meta">${escapeHtml(s.area)} • UPI: ${escapeHtml(s.upiId)} • ${s.productIds.length} items</div>
+        </div>
+        <button type="button" class="btn-secondary" style="height:30px; font-size:0.75rem;" data-switch-store="${escapeHtml(s.slug)}">Open</button>
+        <button type="button" class="btn-outline" style="height:30px; font-size:0.75rem;" data-adm-toggle-store="${escapeHtml(s.slug)}">${s.isActive === false ? "Enable" : "Disable"}</button>
+        <button type="button" class="btn-outline" style="height:30px; font-size:0.75rem; color:var(--danger);" data-adm-del-store="${escapeHtml(s.slug)}">Delete</button>
+      </div>
+    `
+    )
+    .join("");
+
+  els.admOrderCount.textContent = String(state.orders.length);
+  els.adminOrdersList.innerHTML = state.orders.length
+    ? state.orders
+        .slice()
+        .reverse()
+        .map(
+          (o) => `
+          <div class="portal-order-card">
+            <div>
+              <strong>${escapeHtml(o.storeSlug)}</strong> • +${escapeHtml(o.customerPhone)} • <strong>${formatINR(o.totalAmount)}</strong>
+              <div style="font-size:0.74rem; color:var(--text-muted);">${escapeHtml(o.summary || "")} • Status: <b>${escapeHtml(o.status || "pending")}</b></div>
+            </div>
+            <div style="display:flex; gap:6px; align-items:center;">
+              <select class="filter-input" style="height:30px; width:auto; font-size:0.76rem;" data-adm-order-status="${escapeHtml(o.id)}">
+                <option value="pending" ${o.status === "pending" ? "selected" : ""}>Pending</option>
+                <option value="ready" ${o.status === "ready" ? "selected" : ""}>Ready</option>
+                <option value="completed" ${o.status === "completed" ? "selected" : ""}>Completed</option>
+              </select>
+            </div>
+          </div>
+        `
+        )
+        .join("")
+    : `<div style="font-size:0.82rem; color:var(--text-muted);">No orders yet.</div>`;
+}
+
+els.adminLoginForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  state.adminPin = els.adminPinInput.value.trim();
+  sessionStorage.setItem("freshcart_admin_pin", state.adminPin);
+  await loadAdminDashboard();
+});
+
+els.adminLockBtn.addEventListener("click", () => {
+  state.adminPin = "";
+  sessionStorage.removeItem("freshcart_admin_pin");
+  els.adminPinInput.value = "";
+  initAdminView();
+});
+
+els.adminReseedBtn.addEventListener("click", async () => {
+  if (!state.apiMode) return;
+  await apiAdmin("/api/admin/seed", { method: "POST" });
+  await bootApp();
+  await loadAdminDashboard();
+});
+
+els.adminSettingsForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const patch = {
+    platform_name: els.setPlatformName.value.trim() || "FreshCart",
+    announcement: els.setAnnouncement.value.trim(),
+    support_whatsapp: els.setSupportWa.value.replace(/\D/g, ""),
+  };
+  if (state.apiMode) {
+    const updated = await apiAdmin("/api/admin/settings", {
+      method: "PUT",
+      body: JSON.stringify(patch),
+    });
+    applySiteSettings(updated);
+  } else {
+    applySiteSettings(patch);
+  }
+});
+
+els.adminProductForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const payload = {
+    product_id: els.admProdId.value || undefined,
+    product_name: els.admProdName.value.trim(),
+    brand: els.admProdBrand.value.trim(),
+    variant: els.admProdVariant.value.trim(),
+    price: Number(els.admProdPrice.value) || 0,
+    mrp: els.admProdMrp.value ? Number(els.admProdMrp.value) : Number(els.admProdPrice.value) || 0,
+    inventory: Number(els.admProdInventory.value) || 0,
+    category_slug: els.admProdCat.value.trim() || "general",
+    image_url: els.admProdImg.value.trim(),
+    is_sold_out: els.admProdSoldOut.checked,
+    is_common: els.admProdCommon.checked,
+  };
+  if (state.apiMode) {
+    const saved = await apiAdmin("/api/admin/products", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    state.cachedProducts.set(String(saved.product_id), saved);
+  } else {
+    const pid = payload.product_id || `prod-${Date.now()}`;
+    state.cachedProducts.set(pid, { ...payload, product_id: pid });
+  }
+  els.adminProductForm.reset();
+  els.admProdId.value = "";
+  renderAdminLists();
+  loadProducts();
+});
+
+els.admProdResetBtn.addEventListener("click", () => {
+  els.adminProductForm.reset();
+  els.admProdId.value = "";
+});
+
+els.admProdSearch.addEventListener("input", renderAdminLists);
+
+els.adminProductsList.addEventListener("click", async (e) => {
+  const editBtn = e.target.closest("[data-adm-edit-prod]");
+  if (editBtn) {
+    const p = state.cachedProducts.get(String(editBtn.dataset.admEditProd));
+    if (!p) return;
+    els.admProdId.value = p.product_id;
+    els.admProdName.value = p.product_name || "";
+    els.admProdBrand.value = p.brand || "";
+    els.admProdVariant.value = p.variant || "";
+    els.admProdPrice.value = p.price ?? "";
+    els.admProdMrp.value = p.mrp ?? "";
+    els.admProdInventory.value = p.inventory ?? 0;
+    els.admProdCat.value = p.category_slug || "";
+    els.admProdImg.value = p.image_url || "";
+    els.admProdSoldOut.checked = Boolean(p.is_sold_out);
+    els.admProdCommon.checked = Boolean(p.is_common);
+    els.admProdName.focus();
+    return;
+  }
+  const delBtn = e.target.closest("[data-adm-del-prod]");
+  if (delBtn) {
+    const pid = String(delBtn.dataset.admDelProd);
+    if (state.apiMode) {
+      await apiAdmin(`/api/admin/products/${encodeURIComponent(pid)}`, { method: "DELETE" });
+    }
+    state.cachedProducts.delete(pid);
+    renderAdminLists();
+    loadProducts();
+  }
+});
+
+els.adminStoresList.addEventListener("click", async (e) => {
+  const toggleBtn = e.target.closest("[data-adm-toggle-store]");
+  if (toggleBtn) {
+    const s = state.stores.find((x) => x.slug === toggleBtn.dataset.admToggleStore);
+    if (!s) return;
+    await persistStorePatch(s, { isActive: s.isActive === false });
+    renderAdminLists();
+    return;
+  }
+  const delBtn = e.target.closest("[data-adm-del-store]");
+  if (delBtn) {
+    const slug = delBtn.dataset.admDelStore;
+    if (state.apiMode) {
+      await apiAdmin(`/api/admin/stores/${encodeURIComponent(slug)}`, { method: "DELETE" });
+    }
+    state.stores = state.stores.filter((s) => s.slug !== slug);
+    saveStores(state.stores);
+    syncStoreSelectors();
+    renderAdminLists();
+  }
+});
+
+els.adminOrdersList.addEventListener("change", async (e) => {
+  const sel = e.target.closest("[data-adm-order-status]");
+  if (!sel) return;
+  const oid = sel.dataset.admOrderStatus;
+  const status = sel.value;
+  if (state.apiMode) {
+    await fetchJson(`/api/orders/${encodeURIComponent(oid)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status }),
+    });
+  }
+  const ord = state.orders.find((o) => o.id === oid);
+  if (ord) ord.status = status;
+  saveOrders(state.orders);
 });
 
 // Boot
@@ -1376,15 +1840,36 @@ function initFromPathOrHash() {
       state.activeStoreSlug = slug;
     }
   }
-  if (!state.activeStoreSlug) {
+  if (!state.activeStoreSlug && state.stores.length) {
     state.activeStoreSlug = state.stores[0].slug;
   }
 }
 
-initFromPathOrHash();
-renderActiveStoreBanner();
-renderCartUI();
-loadProducts();
-loadStats();
-loadCategories();
-warmMasterCatalogue().then(() => loadProducts());
+async function bootApp() {
+  try {
+    const health = await fetchJson("/api/health");
+    if (health && health.ok) {
+      state.apiMode = true;
+      const [storesRes, settingsRes] = await Promise.all([
+        fetchJson("/api/stores"),
+        fetchJson("/api/settings"),
+      ]);
+      if (Array.isArray(storesRes.stores) && storesRes.stores.length) {
+        state.stores = storesRes.stores;
+      }
+      applySiteSettings(settingsRes);
+    }
+  } catch {
+    state.apiMode = false;
+  }
+
+  initFromPathOrHash();
+  renderActiveStoreBanner();
+  renderCartUI();
+  await warmMasterCatalogue();
+  loadProducts();
+  loadStats();
+  loadCategories();
+}
+
+bootApp();

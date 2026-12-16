@@ -32,6 +32,7 @@
         <button type="button" class="nav-tab active" data-view="storefront">Storefront</button>
         <button type="button" class="nav-tab" data-view="stores">Nearby Stores</button>
         <button type="button" class="nav-tab" data-view="portal">Shopkeeper Portal</button>
+        <button type="button" class="nav-tab" data-view="admin">Admin</button>
       </nav>
 
       <div class="search-wrap" id="globalSearchWrap">
@@ -62,6 +63,9 @@
       </div>
     </div>
   </header>
+
+  <!-- Dynamic Announcement Strip -->
+  <div id="announcementBar" class="announcement-bar hidden"></div>
 
   <!-- VIEW 1: STOREFRONT -->
   <div id="view-storefront" class="view-section">
@@ -313,6 +317,144 @@
     </main>
   </div>
 
+  <!-- VIEW 4: ADMIN PANEL -->
+  <div id="view-admin" class="view-section hidden">
+    <main class="container page-section">
+      <div id="adminLockCard" class="portal-card" style="max-width: 420px; margin: 24px auto;">
+        <h2>Admin Panel Login</h2>
+        <p class="portal-sub">Enter Admin PIN to manage products, stores, orders, and platform settings (default: <code>1234</code>).</p>
+        <form id="adminLoginForm" class="portal-form">
+          <div class="form-field">
+            <label for="adminPinInput">Admin PIN</label>
+            <input type="password" id="adminPinInput" class="filter-input" placeholder="1234" required />
+          </div>
+          <p id="adminAuthError" class="cart-validation-msg hidden"></p>
+          <button type="submit" class="header-cart-btn full-width" style="justify-content:center;">Unlock Admin Panel</button>
+        </form>
+      </div>
+
+      <div id="adminDashboard" class="hidden">
+        <div class="section-header-row">
+          <div>
+            <h1 class="page-title">Service Admin Panel</h1>
+            <p id="adminDbStatus" class="page-subtitle">Connecting to backend...</p>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" id="adminReseedBtn" class="btn-secondary">Re-seed 50 Products</button>
+            <button type="button" id="adminLockBtn" class="btn-outline">Lock</button>
+          </div>
+        </div>
+
+        <div class="admin-stats-grid" id="adminStatsGrid"></div>
+
+        <div class="portal-layout" style="margin-top: 18px;">
+          <!-- Dynamic Settings + Add/Edit Product -->
+          <div style="display:flex; flex-direction:column; gap:18px;">
+            <section class="portal-card">
+              <h2>Dynamic Platform Settings</h2>
+              <p class="portal-sub">Changes reflect immediately across all storefronts.</p>
+              <form id="adminSettingsForm" class="portal-form">
+                <div class="form-field">
+                  <label for="setPlatformName">Platform Name</label>
+                  <input type="text" id="setPlatformName" class="filter-input" />
+                </div>
+                <div class="form-field">
+                  <label for="setAnnouncement">Top Announcement Banner</label>
+                  <input type="text" id="setAnnouncement" class="filter-input" />
+                </div>
+                <div class="form-field">
+                  <label for="setSupportWa">Support WhatsApp Number</label>
+                  <input type="tel" id="setSupportWa" class="filter-input" />
+                </div>
+                <button type="submit" class="btn-secondary">Save Settings</button>
+              </form>
+            </section>
+
+            <section class="portal-card">
+              <h2 id="adminProdFormTitle">Add / Edit Product</h2>
+              <form id="adminProductForm" class="portal-form">
+                <input type="hidden" id="admProdId" />
+                <div class="form-field">
+                  <label for="admProdName">Product Name *</label>
+                  <input type="text" id="admProdName" class="filter-input" required />
+                </div>
+                <div class="form-row-2">
+                  <div class="form-field">
+                    <label for="admProdBrand">Brand</label>
+                    <input type="text" id="admProdBrand" class="filter-input" />
+                  </div>
+                  <div class="form-field">
+                    <label for="admProdVariant">Variant</label>
+                    <input type="text" id="admProdVariant" class="filter-input" placeholder="e.g. 500 g" />
+                  </div>
+                </div>
+                <div class="form-row-2">
+                  <div class="form-field">
+                    <label for="admProdPrice">Price (₹) *</label>
+                    <input type="number" id="admProdPrice" class="filter-input" step="0.01" required />
+                  </div>
+                  <div class="form-field">
+                    <label for="admProdMrp">MRP (₹)</label>
+                    <input type="number" id="admProdMrp" class="filter-input" step="0.01" />
+                  </div>
+                </div>
+                <div class="form-row-2">
+                  <div class="form-field">
+                    <label for="admProdInventory">Stock Qty</label>
+                    <input type="number" id="admProdInventory" class="filter-input" value="10" />
+                  </div>
+                  <div class="form-field">
+                    <label for="admProdCat">Category Slug</label>
+                    <input type="text" id="admProdCat" class="filter-input" placeholder="e.g. rice" />
+                  </div>
+                </div>
+                <div class="form-field">
+                  <label for="admProdImg">Image URL</label>
+                  <input type="url" id="admProdImg" class="filter-input" />
+                </div>
+                <div class="form-row-2">
+                  <label class="toggle-row">
+                    <input type="checkbox" id="admProdSoldOut" />
+                    <span>Sold Out</span>
+                  </label>
+                  <label class="toggle-row">
+                    <input type="checkbox" id="admProdCommon" />
+                    <span>Common Preset</span>
+                  </label>
+                </div>
+                <div style="display:flex; gap:8px;">
+                  <button type="submit" class="header-cart-btn" style="flex:1; justify-content:center;">Save Product</button>
+                  <button type="button" id="admProdResetBtn" class="btn-outline">Reset</button>
+                </div>
+              </form>
+            </section>
+          </div>
+
+          <!-- Products, Stores & Orders Management -->
+          <div style="display:flex; flex-direction:column; gap:18px;">
+            <section class="portal-card">
+              <div class="portal-inv-header">
+                <h2>Master Catalogue (<span id="admProdCount">0</span>)</h2>
+                <input type="search" id="admProdSearch" class="filter-input" style="max-width:240px;" placeholder="Filter products..." />
+              </div>
+              <div id="adminProductsList" class="portal-inventory-list" style="max-height:360px;"></div>
+            </section>
+
+            <section class="portal-card">
+              <h2>Registered Stores (<span id="admStoreCount">0</span>)</h2>
+              <div id="adminStoresList" class="portal-inventory-list" style="max-height:260px;"></div>
+            </section>
+
+            <section class="portal-card">
+              <h2>All Orders (<span id="admOrderCount">0</span>)</h2>
+              <div id="adminOrdersList" class="portal-inventory-list" style="max-height:280px;"></div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
   <!-- Floating Bottom Cart Bar -->
   <div id="floatingCartBar" class="floating-cart-bar hidden">
     <div class="floating-cart-info">
@@ -435,6 +577,13 @@
         <line x1="8" y1="12" x2="16" y2="12"></line>
       </svg>
       <span>Sell</span>
+    </button>
+    <button type="button" class="mob-nav-btn" data-view="admin">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="3"></circle>
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+      </svg>
+      <span>Admin</span>
     </button>
     <button type="button" class="mob-nav-btn" id="mobCartNavBtn">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
