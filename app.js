@@ -66,6 +66,10 @@ for (const item of COMMON_PRODUCTS_PRESET) {
 
 const els = {
   navTabs: document.querySelectorAll(".nav-tab"),
+  mobNavBtns: document.querySelectorAll(".mob-nav-btn[data-view]"),
+  mobCartNavBtn: document.getElementById("mobCartNavBtn"),
+  mobCartCount: document.getElementById("mobCartCount"),
+  mobileCategoryStrip: document.getElementById("mobileCategoryStrip"),
   views: {
     storefront: document.getElementById("view-storefront"),
     stores: document.getElementById("view-stores"),
@@ -279,6 +283,9 @@ function switchView(viewName) {
   els.navTabs.forEach((t) => {
     t.classList.toggle("active", t.dataset.view === viewName);
   });
+  els.mobNavBtns.forEach((b) => {
+    b.classList.toggle("active", b.dataset.view === viewName);
+  });
   Object.entries(els.views).forEach(([k, el]) => {
     el.classList.toggle("hidden", k !== viewName);
   });
@@ -384,6 +391,24 @@ function renderCategories() {
     `);
   }
   els.categoryList.innerHTML = items.join("");
+
+  if (els.mobileCategoryStrip) {
+    const pills = [
+      `<button type="button" class="mob-cat-pill ${allActive ? "active" : ""}" data-l0="" data-l1="" data-slug="">All</button>`,
+    ];
+    for (const cat of state.categories) {
+      const active = state.l0_cat === cat.l0_cat && state.l1_cat === cat.l1_cat;
+      pills.push(`
+        <button type="button" class="mob-cat-pill ${active ? "active" : ""}"
+          data-l0="${escapeHtml(cat.l0_cat)}"
+          data-l1="${escapeHtml(cat.l1_cat)}"
+          data-slug="${escapeHtml(cat.category_slug)}">
+          ${escapeHtml(formatSlug(cat.category_slug))}
+        </button>
+      `);
+    }
+    els.mobileCategoryStrip.innerHTML = pills.join("");
+  }
 }
 
 function matchesFilters(p, ignoreStore = false) {
@@ -718,6 +743,7 @@ function renderCartUI() {
   const { itemCount, totalAmount, savings } = getCartTotals();
 
   els.headerCartCount.textContent = String(itemCount);
+  if (els.mobCartCount) els.mobCartCount.textContent = String(itemCount);
   if (itemCount > 0) {
     els.floatingCartBar.classList.remove("hidden");
     els.floatingCartItems.textContent = `${itemCount} ${itemCount === 1 ? "item" : "items"}`;
@@ -926,6 +952,27 @@ async function openProductDetail(productId) {
 els.navTabs.forEach((tab) => {
   tab.addEventListener("click", () => switchView(tab.dataset.view));
 });
+els.mobNavBtns.forEach((btn) => {
+  btn.addEventListener("click", () => {
+    switchView(btn.dataset.view);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+});
+if (els.mobCartNavBtn) {
+  els.mobCartNavBtn.addEventListener("click", openCartDrawer);
+}
+if (els.mobileCategoryStrip) {
+  els.mobileCategoryStrip.addEventListener("click", (e) => {
+    const pill = e.target.closest(".mob-cat-pill");
+    if (!pill) return;
+    state.l0_cat = pill.dataset.l0 || "";
+    state.l1_cat = pill.dataset.l1 || "";
+    state.categorySlug = pill.dataset.slug || "";
+    state.page = 1;
+    renderCategories();
+    loadProducts();
+  });
+}
 
 els.storeSwitcherSelect.addEventListener("change", () => {
   selectStore(els.storeSwitcherSelect.value);
