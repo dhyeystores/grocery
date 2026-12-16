@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FreshCart — Local Stores &amp; Grocery Catalogue</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Top Sticky Header -->
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="#" class="brand-logo" id="resetHomeBtn" aria-label="FreshCart Home">
+        <span class="logo-badge">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path>
+            <line x1="3" y1="6" x2="21" y2="6"></line>
+            <path d="M16 10a4 4 0 0 1-8 0"></path>
+          </svg>
+        </span>
+        <div class="logo-text">
+          <span class="logo-title">Fresh<span class="accent">Cart</span></span>
+          <span class="logo-sub" id="headerStats">Loading catalogue...</span>
+        </div>
+      </a>
+
+      <nav class="main-nav" aria-label="Primary">
+        <button type="button" class="nav-tab active" data-view="storefront">Storefront</button>
+        <button type="button" class="nav-tab" data-view="stores">Nearby Stores</button>
+        <button type="button" class="nav-tab" data-view="portal">Shopkeeper Portal</button>
+      </nav>
+
+      <div class="search-wrap" id="globalSearchWrap">
+        <svg class="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="11" cy="11" r="8"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <input
+          type="search"
+          id="searchInput"
+          class="search-input"
+          placeholder="Search products in store or across all stores..."
+          autocomplete="off"
+        />
+        <button type="button" id="clearSearchBtn" class="clear-search hidden" aria-label="Clear search">&times;</button>
+      </div>
+
+      <div class="header-actions">
+        <button type="button" id="headerCartBtn" class="header-cart-btn">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="9" cy="21" r="1"></circle>
+            <circle cx="20" cy="21" r="1"></circle>
+            <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"></path>
+          </svg>
+          <span id="headerCartLabel">View Cart</span>
+          <span id="headerCartCount" class="cart-count-pill">0</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- VIEW 1: STOREFRONT -->
+  <div id="view-storefront" class="view-section">
+    <!-- Active Store Banner -->
+    <section class="store-hero">
+      <div class="container store-hero-inner">
+        <div class="store-hero-info">
+          <div class="store-badges-row">
+            <span class="store-live-pill">Local Kirana Storefront</span>
+            <span class="store-mode-pill" id="storeDeliveryBadge">Home Delivery</span>
+            <span class="store-mode-pill" id="storeTakeawayBadge">Self Takeaway</span>
+          </div>
+          <h1 id="activeStoreName" class="store-hero-title">Jay Mataji Provision Store</h1>
+          <p id="activeStoreMeta" class="store-hero-meta"></p>
+        </div>
+
+        <div class="store-hero-actions">
+          <div class="store-switcher-wrap">
+            <label for="storeSwitcherSelect">Switch Store:</label>
+            <select id="storeSwitcherSelect" class="filter-input"></select>
+          </div>
+          <div class="store-action-btns">
+            <a id="activeStoreMapsLink" href="#" target="_blank" rel="noopener noreferrer" class="btn-outline">
+              Open Google Maps
+            </a>
+            <button type="button" id="copyStoreLinkBtn" class="btn-secondary">
+              Copy Store Link
+            </button>
+            <button type="button" id="heroRegisterStoreBtn" class="btn-secondary" style="background:#fff; color:var(--green); border-color:#fff;">
+              + Register Store
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Stats Strip -->
+    <section class="stats-strip">
+      <div class="container stats-inner">
+        <div class="stat-pill">
+          <span class="stat-label">Master Catalogue</span>
+          <strong id="statProducts">—</strong>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-label">Brands</span>
+          <strong id="statBrands">—</strong>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-label">Categories</span>
+          <strong id="statCategories">—</strong>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-label">Registered Stores</span>
+          <strong id="statStores">—</strong>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main Storefront Content -->
+    <main class="container main-layout">
+      <aside class="filters-sidebar" id="filtersSidebar">
+        <div class="filters-header">
+          <h2>Filters</h2>
+          <button type="button" id="clearFiltersBtn" class="text-btn">Reset all</button>
+        </div>
+
+        <div class="filter-group">
+          <label class="toggle-row">
+            <input type="checkbox" id="inStockOnly" />
+            <span>In stock only</span>
+          </label>
+        </div>
+
+        <div class="filter-group">
+          <label for="brandFilter" class="filter-label">Brand</label>
+          <input type="text" id="brandFilter" class="filter-input" placeholder="e.g. India Gate, Amul" />
+        </div>
+
+        <div class="filter-group">
+          <span class="filter-label">Price Range (₹)</span>
+          <div class="price-row">
+            <input type="number" id="minPriceInput" class="filter-input" placeholder="Min" min="0" />
+            <span class="price-dash">–</span>
+            <input type="number" id="maxPriceInput" class="filter-input" placeholder="Max" min="0" />
+          </div>
+          <button type="button" id="applyFiltersBtn" class="btn-secondary full-width">Apply Filters</button>
+        </div>
+
+        <div class="filter-group">
+          <span class="filter-label">Categories</span>
+          <div id="categoryList" class="category-list"></div>
+        </div>
+      </aside>
+
+      <section class="catalogue-section">
+        <div class="catalogue-toolbar">
+          <div class="toolbar-left">
+            <button type="button" id="mobileFilterToggle" class="btn-outline mobile-only">Filters</button>
+            <h2 id="catalogueTitle" class="catalogue-title">Store Inventory</h2>
+            <span id="resultsCount" class="results-count"></span>
+          </div>
+          <div id="activeFilterChips" class="active-chips"></div>
+        </div>
+
+        <!-- Cross-Store Search Results Banner -->
+        <div id="crossStoreBanner" class="cross-store-banner hidden"></div>
+
+        <!-- Error / Notice Banner -->
+        <div id="statusBanner" class="status-banner hidden" role="status">
+          <span id="statusBannerText"></span>
+          <button type="button" id="retryBtn" class="btn-small">Retry</button>
+        </div>
+
+        <!-- Product Grid -->
+        <div id="productGrid" class="product-grid" aria-live="polite"></div>
+
+        <!-- Pagination -->
+        <div id="paginationBar" class="pagination-bar hidden">
+          <button type="button" id="prevPageBtn" class="btn-outline">&larr; Previous</button>
+          <span id="pageIndicator" class="page-indicator">Page 1</span>
+          <button type="button" id="nextPageBtn" class="btn-outline">Next &rarr;</button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- VIEW 2: NEARBY & ALL STORES DIRECTORY -->
+  <div id="view-stores" class="view-section hidden">
+    <main class="container page-section">
+      <div class="section-header-row">
+        <div>
+          <h1 class="page-title">Nearby &amp; Registered Stores</h1>
+          <p class="page-subtitle">Pick a local store near you to browse their available products, order for home delivery, or schedule self-takeaway.</p>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" id="detectLocationBtn" class="btn-secondary">
+            Sort by Nearest to Me
+          </button>
+          <button type="button" id="dirRegisterStoreBtn" class="header-cart-btn">
+            + Register Store
+          </button>
+        </div>
+      </div>
+      <p id="locationStatusText" class="location-status"></p>
+      <div id="storesDirectoryGrid" class="stores-grid"></div>
+    </main>
+  </div>
+
+  <!-- VIEW 3: SHOPKEEPER PORTAL -->
+  <div id="view-portal" class="view-section hidden">
+    <main class="container page-section portal-layout">
+      <!-- Register New Store -->
+      <section class="portal-card">
+        <h2>Register Your Shop</h2>
+        <p class="portal-sub">Get an instant storefront link for your customers with WhatsApp orders &amp; UPI pre-payment.</p>
+        <form id="registerStoreForm" class="portal-form">
+          <div class="form-field">
+            <label for="regStoreName">Store Name *</label>
+            <input type="text" id="regStoreName" class="filter-input" placeholder="e.g. Jay Mataji Provision Store" required />
+          </div>
+          <div class="form-field">
+            <label for="regStoreArea">Area / Address *</label>
+            <input type="text" id="regStoreArea" class="filter-input" placeholder="e.g. Navrangpura, Ahmedabad" required />
+          </div>
+          <div class="form-row-2">
+            <div class="form-field">
+              <label for="regStoreWhatsapp">WhatsApp Order Number *</label>
+              <input type="tel" id="regStoreWhatsapp" class="filter-input" placeholder="918866697016" required />
+            </div>
+            <div class="form-field">
+              <label for="regStoreUpi">UPI ID (for Pre-payment) *</label>
+              <input type="text" id="regStoreUpi" class="filter-input" placeholder="dhyeyp254@oksbi" required />
+            </div>
+          </div>
+          <div class="form-field">
+            <label for="regStoreMaps">Google Maps Link *</label>
+            <input type="url" id="regStoreMaps" class="filter-input" placeholder="https://maps.google.com/?q=23.0365,72.5611" required />
+          </div>
+          <div class="form-row-2">
+            <label class="toggle-row">
+              <input type="checkbox" id="regSupportsDelivery" checked />
+              <span>Home Delivery</span>
+            </label>
+            <label class="toggle-row">
+              <input type="checkbox" id="regSupportsTakeaway" checked />
+              <span>Self Takeaway</span>
+            </label>
+          </div>
+          <label class="toggle-row">
+            <input type="checkbox" id="regIncludeCommon" checked />
+            <span>Pre-fill with Most Common Products (10 staples)</span>
+          </label>
+          <button type="submit" class="header-cart-btn full-width" style="justify-content:center;">
+            Create Storefront &amp; Generate Link
+          </button>
+        </form>
+        <div id="regSuccessBox" class="reg-success-box hidden"></div>
+      </section>
+
+      <!-- Manage Store Inventory -->
+      <section class="portal-card">
+        <div class="portal-inv-header">
+          <div>
+            <h2>Manage Store Inventory</h2>
+            <p class="portal-sub">Select which catalogue items are available in your store.</p>
+          </div>
+          <select id="portalStoreSelect" class="filter-input" style="max-width: 260px;"></select>
+        </div>
+
+        <div class="portal-preset-bar">
+          <div>
+            <strong>Quick Start:</strong> Add our curated <em>Most Common Essentials</em> list in one click.
+          </div>
+          <button type="button" id="addCommonPresetBtn" class="btn-secondary">
+            + Add Common Products
+          </button>
+        </div>
+
+        <div class="portal-search-row">
+          <input type="search" id="portalCatalogueSearch" class="filter-input" placeholder="Filter catalogue items to add/remove..." />
+          <span id="portalSelectedCount" class="results-count">0 items in store</span>
+        </div>
+
+        <div id="portalInventoryList" class="portal-inventory-list"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Floating Bottom Cart Bar -->
+  <div id="floatingCartBar" class="floating-cart-bar hidden">
+    <div class="floating-cart-info">
+      <span id="floatingCartItems" class="fc-items">0 items</span>
+      <span class="fc-dot">•</span>
+      <strong id="floatingCartTotal" class="fc-total">₹0</strong>
+    </div>
+    <button type="button" id="floatingViewCartBtn" class="floating-view-cart-btn">
+      View Cart
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="9 18 15 12 9 6"></polyline>
+      </svg>
+    </button>
+  </div>
+
+  <!-- Product Detail Modal -->
+  <div id="productModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-card product-modal-card">
+      <button type="button" id="closeProductModal" class="modal-close" aria-label="Close modal">&times;</button>
+      <div id="productModalBody" class="product-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Cart, UPI Pre-pay & WhatsApp Checkout Drawer -->
+  <div id="cartDrawerBackdrop" class="drawer-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="cartDrawerTitle">
+    <aside class="cart-drawer">
+      <div class="cart-drawer-header">
+        <div>
+          <h2 id="cartDrawerTitle">Your Cart</h2>
+          <p id="cartDrawerSubtitle" class="cart-subtitle">0 items selected</p>
+        </div>
+        <button type="button" id="closeCartDrawer" class="modal-close" aria-label="Close cart">&times;</button>
+      </div>
+
+      <div id="cartItemsList" class="cart-items-list"></div>
+
+      <div id="cartFooter" class="cart-drawer-footer hidden">
+        <div class="fulfillment-toggle">
+          <button type="button" class="fulfill-btn active" data-fulfill="delivery">Home Delivery</button>
+          <button type="button" class="fulfill-btn" data-fulfill="takeaway">Self Takeaway</button>
+        </div>
+
+        <div class="cart-note-wrap">
+          <label for="orderNoteInput" id="orderNoteLabel">Delivery Address / Note</label>
+          <input type="text" id="orderNoteInput" class="filter-input" placeholder="e.g. Flat 402, Green Park" />
+        </div>
+
+        <div class="cart-summary-row">
+          <span>Total Amount</span>
+          <strong id="cartTotalAmount">₹0</strong>
+        </div>
+        <div id="cartSavingsRow" class="cart-savings hidden"></div>
+
+        <label class="toggle-row" style="font-size: 0.82rem; margin-bottom: 10px;">
+          <input type="checkbox" id="upiPaidCheckbox" />
+          <span>I completed UPI pre-payment</span>
+        </label>
+
+        <div class="cart-checkout-stack">
+          <a id="upiPayBtn" href="#" target="_blank" rel="noopener noreferrer" class="upi-pay-btn">
+            Pre-Pay via UPI (<span id="upiPayLabel">₹0</span>)
+          </a>
+          <div class="cart-footer-actions">
+            <button type="button" id="clearCartBtn" class="btn-outline">Clear</button>
+            <a id="whatsappCheckoutBtn" href="#" target="_blank" rel="noopener noreferrer" class="whatsapp-checkout-btn">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M12.031 2c-5.516 0-9.969 4.453-9.969 9.969 0 1.766.469 3.484 1.344 5l-1.406 5.156 5.281-1.375c1.469.797 3.109 1.219 4.75 1.219 5.516 0 9.969-4.453 9.969-9.969S17.547 2 12.031 2zm5.813 14.125c-.25.703-1.438 1.344-2 1.422-.516.078-1.172.109-1.891-.125-.438-.141-1-.328-1.719-.641-3.016-1.313-4.984-4.359-5.141-4.563-.141-.203-1.234-1.641-1.234-3.125s.781-2.219 1.063-2.516c.281-.297.609-.375.813-.375.203 0 .406.016.578.016.188 0 .438-.078.688.516.25.609.859 2.094.938 2.25.078.156.125.344.031.547-.094.203-.141.328-.281.5-.141.172-.297.375-.422.5-.141.141-.297.297-.125.594.172.297.766 1.266 1.641 2.047 1.125 1 2.078 1.313 2.375 1.453.297.141.469.125.641-.078.172-.203.75-.875.953-1.172.203-.297.406-.25.672-.156.266.094 1.703.797 2 .953.297.156.484.219.563.344.078.125.078.734-.172 1.438z"/>
+              </svg>
+              Send Order on WhatsApp
+            </a>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <script src="store-data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
