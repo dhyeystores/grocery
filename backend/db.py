@@ -6,6 +6,8 @@ from typing import Any, Dict, List, Optional
 from dotenv import load_dotenv
 from pymongo import MongoClient
 
+import tempfile
+
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
 
@@ -13,7 +15,11 @@ MONGODB_URI = os.getenv("MONGODB_URI", "").strip()
 MONGODB_DB = os.getenv("MONGODB_DB", "freshcart").strip() or "freshcart"
 ADMIN_PIN = os.getenv("ADMIN_PIN", "1234").strip() or "1234"
 SEED_FILE = BASE_DIR / "seed_50_products.json"
-LOCAL_DB_FILE = BASE_DIR / "local_db.json"
+LOCAL_DB_FILE = (
+    BASE_DIR / "local_db.json"
+    if os.access(BASE_DIR, os.W_OK)
+    else Path(tempfile.gettempdir()) / "freshcart_local_db.json"
+)
 
 DEFAULT_SETTINGS = {
     "key": "site_settings",
