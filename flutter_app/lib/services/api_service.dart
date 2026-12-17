@@ -6,7 +6,7 @@ import '../models/store.dart';
 
 class ApiService {
   static const String catalogueBase = 'https://grocery.dhyeyp254.workers.dev';
-  static const String backendBase = 'https://kirana.dhyey.cc/api';
+  static const String backendBase = 'https://grocery.dhyeyp254.workers.dev';
 
   Future<List<Store>> fetchStores() async {
     final res = await http.get(Uri.parse('$backendBase/stores'));

@@ -1506,10 +1506,18 @@ if (els.portalLoginForm) {
         els.portalAuthError.classList.remove("hidden");
         return;
       }
-    } else if (pin !== "1234") {
-      els.portalAuthError.textContent = "Invalid Shopkeeper PIN (default: 1234)";
-      els.portalAuthError.classList.remove("hidden");
-      return;
+    } else {
+      try {
+        await fetchJson("/shopkeeper/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ storeSlug, pin }),
+        });
+      } catch (err) {
+        els.portalAuthError.textContent = err.message || "Invalid Shopkeeper PIN";
+        els.portalAuthError.classList.remove("hidden");
+        return;
+      }
     }
 
     state.shopkeeperAuth = { storeSlug, pin };
@@ -1530,19 +1538,30 @@ if (els.portalLogoutBtn) {
 async function persistStorePatch(store, patch) {
   Object.assign(store, patch);
   saveStores(state.stores);
+  const headers = { "Content-Type": "application/json" };
+  if (state.shopkeeperAuth?.pin) headers["X-Shopkeeper-Pin"] = state.shopkeeperAuth.pin;
+  if (state.adminPin) headers["X-Admin-Pin"] = state.adminPin;
+
   if (state.apiMode) {
     try {
-      const headers = { "Content-Type": "application/json" };
-      if (state.shopkeeperAuth?.pin) headers["X-Shopkeeper-Pin"] = state.shopkeeperAuth.pin;
-      if (state.adminPin) headers["X-Admin-Pin"] = state.adminPin;
       await fetchJson(`/api/stores/${encodeURIComponent(store.slug)}`, {
         method: "PATCH",
         headers,
         body: JSON.stringify(patch),
       });
+      return;
     } catch {
-      // keep local state
+      // fall through to Worker D1
     }
+  }
+  try {
+    await fetchJson(`/stores/${encodeURIComponent(store.slug)}`, {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify(patch),
+    });
+  } catch {
+    // keep local state
   }
 }
 
@@ -2086,6 +2105,14 @@ async function bootApp() {
     }
   } catch {
     state.apiMode = false;
+    try {
+      const workerStores = await fetchJson("/stores");
+      if (Array.isArray(workerStores.stores) && workerStores.stores.length) {
+        state.stores = workerStores.stores;
+      }
+    } catch {
+      // keep default local stores
+    }
   }
 
   initFromPathOrHash(false);

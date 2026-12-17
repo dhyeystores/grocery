@@ -33,3 +33,25 @@ CREATE VIRTUAL TABLE IF NOT EXISTS products_fts USING fts5(
   brand,
   description
 );
+
+CREATE TABLE IF NOT EXISTS stores (
+  slug TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  area TEXT NOT NULL,
+  whatsapp TEXT NOT NULL,
+  upi_id TEXT NOT NULL,
+  maps_url TEXT NOT NULL,
+  lat REAL,
+  lng REAL,
+  pin TEXT DEFAULT '1234',
+  supports_delivery INTEGER DEFAULT 1,
+  supports_takeaway INTEGER DEFAULT 1,
+  is_active INTEGER DEFAULT 1,
+  product_ids_json TEXT DEFAULT '[]',
+  updated_at TEXT DEFAULT (datetime('now'))
+);
+
+INSERT OR IGNORE INTO stores (slug, name, area, whatsapp, upi_id, maps_url, lat, lng, pin, supports_delivery, supports_takeaway, is_active, product_ids_json)
+VALUES
+  ('jay-mataji-provision-store', 'Jay Mataji Provision Store', 'Navrangpura, Ahmedabad', '918866697016', 'dhyeyp254@oksbi', 'https://maps.google.com/?q=23.0365,72.5611', 23.0365, 72.5611, '1234', 1, 1, 1, '["100633","common-atta-5kg","common-oil-1l","common-dal-1kg","common-salt-1kg","common-milk-500ml","common-tea-250g","common-biscuit-800g"]'),
+  ('shree-ganesh-kirana', 'Shree Ganesh Kirana & Mart', 'Satellite, Ahmedabad', '919876543210', 'ganeshmart@okicici', 'https://maps.google.com/?q=23.0258,72.5072', 23.0258, 72.5072, '1234', 1, 1, 1, '["101188","common-maggi-280g","common-milk-500ml","common-tea-250g","common-biscuit-800g"]');

@@ -83,6 +83,39 @@ function parsePagination(pageParam: string | undefined, limitParam: string | und
   return { page, limit, offset };
 }
 
+interface StoreRow {
+  slug: string;
+  name: string;
+  area: string;
+  whatsapp: string;
+  upi_id: string;
+  maps_url: string;
+  lat: number | null;
+  lng: number | null;
+  pin: string | null;
+  supports_delivery: number;
+  supports_takeaway: number;
+  is_active: number;
+  product_ids_json: string | null;
+}
+
+function serializeStore(row: StoreRow) {
+  return {
+    slug: row.slug,
+    name: row.name,
+    area: row.area,
+    whatsapp: row.whatsapp,
+    upiId: row.upi_id,
+    mapsUrl: row.maps_url,
+    lat: row.lat,
+    lng: row.lng,
+    supportsDelivery: Boolean(row.supports_delivery),
+    supportsTakeaway: Boolean(row.supports_takeaway),
+    isActive: Boolean(row.is_active),
+    productIds: safeJsonParse<string[]>(row.product_ids_json, []).map(String),
+  };
+}
+
 app.get("/", (c) => {
   return c.json({
     service: "blinkit-catalog-api",
@@ -236,6 +269,94 @@ app.get("/search", async (c) => {
     count: results.length,
     products: results.map((row) => serializeProduct(row, false)),
   });
+});
+
+app.get("/stores", async (c) => {
+  const includeInactive = c.req.query("include_inactive") === "true";
+  const sql = includeInactive
+    ? "SELECT * FROM stores ORDER BY name"
+    : "SELECT * FROM stores WHERE is_active = 1 ORDER BY name";
+  const { results } = await c.env.DB.prepare(sql).all<StoreRow>();
+  return c.json({ stores: results.map(serializeStore) });
+});
+
+app.post("/shopkeeper/login", async (c) => {
+  const body = await c.req.json<{ storeSlug?: string; pin?: string }>();
+  const slug = (body.storeSlug ?? "").trim();
+  const pin = (body.pin ?? "").trim();
+  const row = await c.env.DB.prepare("SELECT * FROM stores WHERE slug = ?").bind(slug).first<StoreRow>();
+  if (!row) {
+    return c.json({ detail: "Store not found" }, 404);
+  }
+  const expected = (row.pin ?? "1234").trim();
+  if (pin !== expected) {
+    return c.json({ detail: "Invalid Shopkeeper PIN" }, 401);
+  }
+  return c.json({ ok: true, store: serializeStore(row) });
+});
+
+app.post("/shopkeeper/stores/:slug/products", async (c) => {
+  const slug = c.req.param("slug");
+  const pin = (c.req.header("X-Shopkeeper-Pin") ?? "").trim();
+  const row = await c.env.DB.prepare("SELECT * FROM stores WHERE slug = ?").bind(slug).first<StoreRow>();
+  if (!row) {
+    return c.json({ detail: "Store not found" }, 404);
+  }
+  const expected = (row.pin ?? "1234").trim();
+  if (pin !== expected) {
+    return c.json({ detail: "Invalid Shopkeeper PIN" }, 401);
+  }
+
+  const body = await c.req.json<{ product_id?: string; action?: string }>();
+  const pid = String(body.product_id ?? "").trim();
+  const action = body.action === "remove" ? "remove" : "add";
+  let ids = safeJsonParse<string[]>(row.product_ids_json, []).map(String);
+  if (action === "remove") {
+    ids = ids.filter((x) => x !== pid);
+  } else if (pid && !ids.includes(pid)) {
+    ids.push(pid);
+  }
+
+  await c.env.DB.prepare("UPDATE stores SET product_ids_json = ?, updated_at = datetime('now') WHERE slug = ?")
+    .bind(JSON.stringify(ids), slug)
+    .run();
+
+  const updated = await c.env.DB.prepare("SELECT * FROM stores WHERE slug = ?").bind(slug).first<StoreRow>();
+  return c.json({ ok: true, store: serializeStore(updated!) });
+});
+
+app.patch("/stores/:slug", async (c) => {
+  const slug = c.req.param("slug");
+  const pin = (c.req.header("X-Shopkeeper-Pin") ?? "").trim();
+  const row = await c.env.DB.prepare("SELECT * FROM stores WHERE slug = ?").bind(slug).first<StoreRow>();
+  if (!row) {
+    return c.json({ detail: "Store not found" }, 404);
+  }
+  const expected = (row.pin ?? "1234").trim();
+  if (pin !== expected) {
+    return c.json({ detail: "Invalid Shopkeeper PIN" }, 401);
+  }
+
+  const body = await c.req.json<{
+    supportsDelivery?: boolean;
+    supportsTakeaway?: boolean;
+    productIds?: string[];
+  }>();
+
+  const supportsDelivery = body.supportsDelivery ?? Boolean(row.supports_delivery);
+  const supportsTakeaway = body.supportsTakeaway ?? Boolean(row.supports_takeaway);
+  const productIds = body.productIds
+    ? body.productIds.map(String)
+    : safeJsonParse<string[]>(row.product_ids_json, []).map(String);
+
+  await c.env.DB.prepare(
+    "UPDATE stores SET supports_delivery = ?, supports_takeaway = ?, product_ids_json = ?, updated_at = datetime('now') WHERE slug = ?"
+  )
+    .bind(supportsDelivery ? 1 : 0, supportsTakeaway ? 1 : 0, JSON.stringify(productIds), slug)
+    .run();
+
+  const updated = await c.env.DB.prepare("SELECT * FROM stores WHERE slug = ?").bind(slug).first<StoreRow>();
+  return c.json(serializeStore(updated!));
 });
 
 app.onError((err, c) => {
