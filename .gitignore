@@ -1,9 +1,15 @@
 .venv/
+.vercel
 __pycache__/
 *.pyc
+*.log
 output/
 output_*/
+node_modules
 worker/node_modules/
 worker/.wrangler/
 worker/sql_batches/
+backend/.env
+backend/local_db.json
 .DS_Store
+Thumbs.db

@@ -1,4 +1,4 @@
-# Blinkit Catalog Scraper & Cloudflare Worker API
+# grocery — Blinkit Catalog Scraper & Cloudflare Worker API
 
 Resumable async Python scraper for Blinkit's hyperlocal product catalog and full product details, paired with a **Cloudflare Worker + D1 (SQLite + FTS5)** REST API.
 
