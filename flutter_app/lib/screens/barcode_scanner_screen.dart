@@ -38,7 +38,7 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
         children: [
           MobileScanner(
             controller: _controller,
-            errorBuilder: (context, error) {
+            errorBuilder: (context, error, child) {
               return Center(
                 child: Padding(
                   padding: const EdgeInsets.all(24),
