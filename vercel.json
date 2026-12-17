@@ -3,7 +3,11 @@
   "cleanUrls": true,
   "rewrites": [
     {
-      "source": "/((?!api/|styles\\.css|app\\.js|store-data\\.js|favicon\\.ico).*)",
+      "source": "/worker/(.*)",
+      "destination": "https://grocery.dhyeyp254.workers.dev/$1"
+    },
+    {
+      "source": "/((?!api/|worker/|styles\\.css|app\\.js|store-data\\.js|favicon\\.ico).*)",
       "destination": "/index.html"
     }
   ]

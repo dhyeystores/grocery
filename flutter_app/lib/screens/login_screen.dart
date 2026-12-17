@@ -141,6 +141,12 @@ class _LoginScreenState extends State<LoginScreen> {
                       if (_error != null) ...[
                         const SizedBox(height: 10),
                         Text(_error!, style: const TextStyle(color: Colors.red, fontSize: 13)),
+                        const SizedBox(height: 8),
+                        OutlinedButton.icon(
+                          onPressed: _loadStores,
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('Retry Loading Shops'),
+                        ),
                       ],
                       const SizedBox(height: 18),
                       FilledButton(

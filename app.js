@@ -1,4 +1,4 @@
-const API_BASE = "https://grocery.dhyeyp254.workers.dev";
+const API_BASE = "/worker";
 const PAGE_LIMIT = 20;
 const STORAGE_CART_KEY = "freshcart_items_v2";
 const STORAGE_STATS_CACHE = "freshcart_stats_cache_v1";
