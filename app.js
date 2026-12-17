@@ -6,7 +6,6 @@ const STORAGE_CATS_CACHE = "freshcart_cats_cache_v1";
 const CACHE_TTL_MS = 15 * 60 * 1000;
 
 const {
-  COMMON_PRODUCTS_PRESET,
   slugifyStoreName,
   parseCoordsFromMapsUrl,
   haversineKm,
@@ -16,24 +15,6 @@ const {
   saveOrders,
   buildUpiPayUrl,
 } = window.StoreRegistry;
-
-const FALLBACK_STATS = {
-  total_products: 11400,
-  total_brands: 1439,
-  total_categories: 104,
-};
-
-const FALLBACK_CATEGORIES = [
-  { l0_cat: "16", l1_cat: "1161", category_slug: "rice", product_count: 140 },
-  { l0_cat: "16", l1_cat: "1160", category_slug: "atta-flours", product_count: 95 },
-  { l0_cat: "16", l1_cat: "1163", category_slug: "edible-oil", product_count: 110 },
-  { l0_cat: "16", l1_cat: "1162", category_slug: "pulses-dals", product_count: 130 },
-  { l0_cat: "14", l1_cat: "120", category_slug: "milk-dairy", product_count: 160 },
-  { l0_cat: "12", l1_cat: "90", category_slug: "tea-coffee", product_count: 120 },
-  { l0_cat: "9", l1_cat: "1930", category_slug: "candies-gum", product_count: 180 },
-  { l0_cat: "15", l1_cat: "962", category_slug: "noodles", product_count: 196 },
-  { l0_cat: "9", l1_cat: "945", category_slug: "biscuits-cookies", product_count: 175 },
-];
 
 const state = {
   view: "storefront", // catalogue | storefront | stores | portal | admin
@@ -61,6 +42,7 @@ const state = {
   hasMore: true,
   loadingMore: false,
   curatedLists: [],
+  admListSelectedIds: new Set(),
   query: "",
   l0_cat: "",
   l1_cat: "",
@@ -73,11 +55,6 @@ const state = {
   cart: loadCart(),
   loading: false,
 };
-
-// Seed master cache with common essentials immediately
-for (const item of COMMON_PRODUCTS_PRESET) {
-  state.cachedProducts.set(String(item.product_id), item);
-}
 
 const els = {
   navTabs: document.querySelectorAll(".nav-tab"),
@@ -188,7 +165,9 @@ const els = {
   adminListForm: document.getElementById("adminListForm"),
   admListName: document.getElementById("admListName"),
   admListDesc: document.getElementById("admListDesc"),
-  admListPids: document.getElementById("admListPids"),
+  admListCatSearch: document.getElementById("admListCatSearch"),
+  admListSelectedCount: document.getElementById("admListSelectedCount"),
+  admListCataloguePicker: document.getElementById("admListCataloguePicker"),
   adminListsContainer: document.getElementById("adminListsContainer"),
   floatingCartBar: document.getElementById("floatingCartBar"),
   floatingCartItems: document.getElementById("floatingCartItems"),
@@ -244,7 +223,15 @@ function escapeHtml(str) {
 function getActiveStore() {
   return (
     state.stores.find((s) => s.slug === state.activeStoreSlug) ||
-    state.stores[0]
+    state.stores[0] || {
+      slug: "",
+      name: "Loading Store...",
+      area: "",
+      upiId: "",
+      productIds: [],
+      supportsDelivery: true,
+      supportsTakeaway: true,
+    }
   );
 }
 
@@ -461,7 +448,7 @@ async function loadStats() {
       stats = await fetchJson("/stats");
       writeCache(STORAGE_STATS_CACHE, stats);
     } catch {
-      stats = FALLBACK_STATS;
+      stats = { total_products: 0, total_brands: 0, total_categories: 0 };
     }
   }
   els.statProducts.textContent = Number(stats.total_products || 0).toLocaleString("en-IN");
@@ -488,7 +475,7 @@ async function loadCategories() {
       categories = Array.isArray(data.categories) ? data.categories : [];
       if (categories.length) writeCache(STORAGE_CATS_CACHE, categories);
     } catch {
-      categories = FALLBACK_CATEGORIES;
+      categories = [];
     }
   }
   state.categories = categories;
@@ -2030,6 +2017,7 @@ function renderAdminLists() {
         .join("");
     });
   }
+  loadAdminListCatalogue();
 
   els.admStoreCount.textContent = String(state.stores.length);
   els.adminStoresList.innerHTML = state.stores
@@ -2144,16 +2132,76 @@ els.adminProductForm.addEventListener("submit", async (e) => {
   loadProducts();
 });
 
+async function loadAdminListCatalogue() {
+  if (!els.admListCataloguePicker) return;
+  const q = (els.admListCatSearch?.value || "").trim();
+  let rows = [];
+  try {
+    const data = q
+      ? await fetchJson(`/search?q=${encodeURIComponent(q)}&page=1&limit=30`)
+      : await fetchJson(`/products?page=1&limit=30`);
+    rows = Array.isArray(data.products) ? data.products : [];
+    cacheProducts(rows);
+  } catch {
+    rows = Array.from(state.cachedProducts.values()).slice(0, 30);
+  }
+
+  if (els.admListSelectedCount) {
+    els.admListSelectedCount.textContent = `${state.admListSelectedIds.size} selected`;
+  }
+
+  els.admListCataloguePicker.innerHTML = rows
+    .map((p) => {
+      const id = String(p.product_id);
+      const selected = state.admListSelectedIds.has(id);
+      return `
+        <div class="portal-inv-item">
+          <img src="${escapeHtml(p.image_url)}" onerror="this.onerror=null;this.src='${FALLBACK_IMG_SVG}'" alt="" />
+          <div class="portal-inv-info">
+            <div class="portal-inv-title">${escapeHtml(p.product_name)}</div>
+            <div class="portal-inv-meta">${escapeHtml(p.brand || "")} • ${escapeHtml(p.variant || "")} • ${formatINR(p.price)}</div>
+          </div>
+          <button type="button" class="${selected ? "btn-secondary" : "btn-outline"}" style="height:30px; font-size:0.75rem;" data-adm-pick-prod="${escapeHtml(id)}">
+            ${selected ? "Selected ✓" : "+ Select"}
+          </button>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+if (els.admListCatSearch) {
+  let admListTimer = null;
+  els.admListCatSearch.addEventListener("input", () => {
+    clearTimeout(admListTimer);
+    admListTimer = setTimeout(loadAdminListCatalogue, 260);
+  });
+}
+
+if (els.admListCataloguePicker) {
+  els.admListCataloguePicker.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-adm-pick-prod]");
+    if (!btn) return;
+    const pid = String(btn.dataset.admPickProd);
+    if (state.admListSelectedIds.has(pid)) {
+      state.admListSelectedIds.delete(pid);
+    } else {
+      state.admListSelectedIds.add(pid);
+    }
+    loadAdminListCatalogue();
+  });
+}
+
 if (els.adminListForm) {
   els.adminListForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     const name = els.admListName.value.trim();
     const description = els.admListDesc.value.trim();
-    const productIds = els.admListPids.value
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    if (!name || productIds.length === 0) return;
+    const productIds = Array.from(state.admListSelectedIds);
+    if (!name || productIds.length === 0) {
+      alert("Please enter a list name and select at least 1 product from the catalogue.");
+      return;
+    }
 
     try {
       await fetchJson("/admin/lists", {
@@ -2165,6 +2213,7 @@ if (els.adminListForm) {
         body: JSON.stringify({ name, description, productIds }),
       });
       els.adminListForm.reset();
+      state.admListSelectedIds.clear();
       renderAdminLists();
     } catch (err) {
       alert(`Failed to save list: ${err.message}`);

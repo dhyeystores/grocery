@@ -413,7 +413,7 @@
 
             <section class="portal-card">
               <h2>Curated Lists for Shopkeepers</h2>
-              <p class="portal-sub">Create product lists that shopkeepers can import in 1 click.</p>
+              <p class="portal-sub">Select products directly from the Cloudflare Main Catalogue to build a list for shopkeepers.</p>
               <form id="adminListForm" class="portal-form">
                 <div class="form-field">
                   <label for="admListName">List Name *</label>
@@ -424,8 +424,12 @@
                   <input type="text" id="admListDesc" class="filter-input" placeholder="e.g. Milk, bread, butter & tea" />
                 </div>
                 <div class="form-field">
-                  <label for="admListPids">Product IDs (comma-separated) *</label>
-                  <input type="text" id="admListPids" class="filter-input" placeholder="e.g. 12872, 100633, 101188" required />
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                    <label for="admListCatSearch">Pick Products from Catalogue *</label>
+                    <span id="admListSelectedCount" class="results-count">0 selected</span>
+                  </div>
+                  <input type="search" id="admListCatSearch" class="filter-input" placeholder="Search 11,400+ catalogue to pick products..." />
+                  <div id="admListCataloguePicker" class="portal-inventory-list" style="max-height:240px; margin-top:8px;"></div>
                 </div>
                 <button type="submit" class="btn-secondary">Save Curated List</button>
               </form>
