@@ -29,10 +29,11 @@
       </a>
 
       <nav class="main-nav" aria-label="Primary">
-        <button type="button" class="nav-tab active" data-view="storefront">Storefront</button>
-        <button type="button" class="nav-tab" data-view="stores">Nearby Stores</button>
-        <button type="button" class="nav-tab" data-view="portal">Shopkeeper Portal</button>
-        <button type="button" class="nav-tab" data-view="admin">Admin</button>
+        <a href="/catalogue" class="nav-tab" data-view="catalogue">Main Catalogue</a>
+        <a href="/storefront" class="nav-tab active" data-view="storefront">Storefront</a>
+        <a href="/stores" class="nav-tab" data-view="stores">Nearby Stores</a>
+        <a href="/portal" class="nav-tab" data-view="portal">Shopkeeper Portal</a>
+        <a href="/admin" class="nav-tab" data-view="admin">Admin</a>
       </nav>
 
       <div class="search-wrap" id="globalSearchWrap">
@@ -217,103 +218,72 @@
     </main>
   </div>
 
-  <!-- VIEW 3: SHOPKEEPER PORTAL -->
+  <!-- VIEW 3: SHOPKEEPER PORTAL (Auth Required, No Register Shop) -->
   <div id="view-portal" class="view-section hidden">
-    <main class="container page-section portal-layout">
-      <!-- Register New Store -->
-      <section class="portal-card">
-        <h2>Register Your Shop</h2>
-        <p class="portal-sub">Get an instant storefront link for your customers with WhatsApp orders &amp; UPI pre-payment.</p>
-        <form id="registerStoreForm" class="portal-form">
+    <main class="container page-section">
+      <div id="portalLockCard" class="portal-card" style="max-width: 440px; margin: 24px auto;">
+        <h2>Shopkeeper Portal Login</h2>
+        <p class="portal-sub">Sign in with your registered shop and Shopkeeper PIN (default: <code>1234</code>). Customers do not need to log in.</p>
+        <form id="portalLoginForm" class="portal-form">
           <div class="form-field">
-            <label for="regStoreName">Store Name *</label>
-            <input type="text" id="regStoreName" class="filter-input" placeholder="e.g. Jay Mataji Provision Store" required />
+            <label for="portalLoginStoreSelect">Select Your Registered Shop</label>
+            <select id="portalLoginStoreSelect" class="filter-input" required></select>
           </div>
           <div class="form-field">
-            <label for="regStoreHandle">Short Link Handle (optional)</label>
-            <input type="text" id="regStoreHandle" class="filter-input" placeholder="e.g. jay-mataji (becomes /jay-mataji)" />
+            <label for="portalPinInput">Shopkeeper PIN</label>
+            <input type="password" id="portalPinInput" class="filter-input" placeholder="1234" required />
           </div>
-          <div class="form-field">
-            <label for="regStoreArea">Area / Address *</label>
-            <input type="text" id="regStoreArea" class="filter-input" placeholder="e.g. Navrangpura, Ahmedabad" required />
-          </div>
-          <div class="form-row-2">
-            <div class="form-field">
-              <label for="regStoreWhatsapp">WhatsApp Order Number *</label>
-              <input type="tel" id="regStoreWhatsapp" class="filter-input" placeholder="918866697016" required />
+          <p id="portalAuthError" class="cart-validation-msg hidden"></p>
+          <button type="submit" class="header-cart-btn full-width" style="justify-content:center;">Sign In to Shopkeeper Portal</button>
+        </form>
+      </div>
+
+      <div id="portalDashboard" class="hidden">
+        <section class="portal-card">
+          <div class="portal-inv-header">
+            <div>
+              <h2 id="portalStoreTitle">Manage Store &amp; Orders</h2>
+              <p class="portal-sub">Configure delivery/takeaway, add/remove catalogue items, and notify customers when orders are ready.</p>
             </div>
-            <div class="form-field">
-              <label for="regStoreUpi">UPI ID (for Pre-payment) *</label>
-              <input type="text" id="regStoreUpi" class="filter-input" placeholder="dhyeyp254@oksbi" required />
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <select id="portalStoreSelect" class="filter-input" style="max-width: 240px;"></select>
+              <button type="button" id="portalLogoutBtn" class="btn-outline">Lock / Logout</button>
             </div>
           </div>
-          <div class="form-field">
-            <label for="regStoreMaps">Google Maps Link *</label>
-            <input type="url" id="regStoreMaps" class="filter-input" placeholder="https://maps.google.com/?q=23.0365,72.5611" required />
-          </div>
-          <div class="form-row-2">
+
+          <div class="portal-fulfill-row">
             <label class="toggle-row">
-              <input type="checkbox" id="regSupportsDelivery" checked />
+              <input type="checkbox" id="portalSupportsDelivery" />
               <span>Home Delivery</span>
             </label>
             <label class="toggle-row">
-              <input type="checkbox" id="regSupportsTakeaway" checked />
+              <input type="checkbox" id="portalSupportsTakeaway" />
               <span>Self Takeaway</span>
             </label>
           </div>
-          <label class="toggle-row">
-            <input type="checkbox" id="regIncludeCommon" checked />
-            <span>Pre-fill with Most Common Products (10 staples)</span>
-          </label>
-          <button type="submit" class="header-cart-btn full-width" style="justify-content:center;">
-            Create Storefront &amp; Generate Link
-          </button>
-        </form>
-        <div id="regSuccessBox" class="reg-success-box hidden"></div>
-      </section>
 
-      <!-- Manage Store Inventory -->
-      <section class="portal-card">
-        <div class="portal-inv-header">
-          <div>
-            <h2>Manage Store &amp; Orders</h2>
-            <p class="portal-sub">Configure delivery/takeaway, inventory, and notify customers when orders are ready.</p>
+          <div class="portal-orders-box">
+            <h3 style="margin: 0 0 8px; font-size: 0.96rem;">Recent Orders (1-Click Ready Notify)</h3>
+            <div id="portalOrdersList" class="portal-orders-list"></div>
           </div>
-          <select id="portalStoreSelect" class="filter-input" style="max-width: 260px;"></select>
-        </div>
 
-        <div class="portal-fulfill-row">
-          <label class="toggle-row">
-            <input type="checkbox" id="portalSupportsDelivery" />
-            <span>Home Delivery</span>
-          </label>
-          <label class="toggle-row">
-            <input type="checkbox" id="portalSupportsTakeaway" />
-            <span>Self Takeaway</span>
-          </label>
-        </div>
-
-        <div class="portal-orders-box">
-          <h3 style="margin: 0 0 8px; font-size: 0.96rem;">Recent Orders (1-Click Ready Notify)</h3>
-          <div id="portalOrdersList" class="portal-orders-list"></div>
-        </div>
-
-        <div class="portal-preset-bar">
-          <div>
-            <strong>Quick Start:</strong> Add our curated <em>Most Common Essentials</em> list in one click.
+          <div class="portal-preset-bar">
+            <div>
+              <strong>Quick Start:</strong> Add our curated <em>Most Common Essentials</em> list in one click.
+            </div>
+            <button type="button" id="addCommonPresetBtn" class="btn-secondary">
+              + Add Common Products
+            </button>
           </div>
-          <button type="button" id="addCommonPresetBtn" class="btn-secondary">
-            + Add Common Products
-          </button>
-        </div>
 
-        <div class="portal-search-row">
-          <input type="search" id="portalCatalogueSearch" class="filter-input" placeholder="Filter catalogue items to add/remove..." />
-          <span id="portalSelectedCount" class="results-count">0 items in store</span>
-        </div>
+          <div class="portal-search-row">
+            <input type="search" id="portalCatalogueSearch" class="filter-input" placeholder="Filter catalogue items to add/remove..." />
+            <span id="portalSelectedCount" class="results-count">0 items in store</span>
+          </div>
 
-        <div id="portalInventoryList" class="portal-inventory-list"></div>
-      </section>
+          <div id="portalInventoryList" class="portal-inventory-list"></div>
+        </section>
+      </div>
     </main>
   </div>
 
@@ -492,63 +462,13 @@
       <div id="cartItemsList" class="cart-items-list"></div>
 
       <div id="cartFooter" class="cart-drawer-footer hidden">
-        <div id="fulfillmentToggle" class="fulfillment-toggle">
-          <button type="button" id="fulfillDeliveryBtn" class="fulfill-btn active" data-fulfill="delivery">Home Delivery</button>
-          <button type="button" id="fulfillTakeawayBtn" class="fulfill-btn" data-fulfill="takeaway">Self Takeaway</button>
-        </div>
-
         <div class="cart-note-wrap">
-          <label for="customerPhoneInput">Your WhatsApp / Phone Number *</label>
+          <label for="customerPhoneInput">Your WhatsApp / Phone Number * (No login needed)</label>
           <input type="tel" id="customerPhoneInput" class="filter-input" placeholder="e.g. 919876543210 (10+ digits)" required />
         </div>
-
-        <div id="pickupSlotWrap" class="cart-note-wrap hidden">
-          <label for="pickupTimeSelect">Preferred Pickup Time</label>
-          <select id="pickupTimeSelect" class="filter-input">
-            <option value="In 15 mins">In 15 mins</option>
-            <option value="In 30 mins" selected>In 30 mins</option>
-            <option value="In 1 hour">In 1 hour</option>
-            <option value="Evening (5–8 PM)">Evening (5–8 PM)</option>
-            <option value="Custom (see note)">Custom (see note below)</option>
-          </select>
-        </div>
-
-        <div class="cart-note-wrap">
-          <label for="orderNoteInput" id="orderNoteLabel">Delivery Address / Note</label>
-          <input type="text" id="orderNoteInput" class="filter-input" placeholder="e.g. Flat 402, Green Park" />
-        </div>
-
-        <div class="cart-summary-row">
-          <span>Total Amount</span>
-          <strong id="cartTotalAmount">₹0</strong>
-        </div>
-        <div id="cartSavingsRow" class="cart-savings hidden"></div>
-
-        <label class="toggle-row" style="font-size: 0.82rem; margin-bottom: 8px;">
-          <input type="checkbox" id="upiPaidCheckbox" />
-          <span>I completed UPI pre-payment</span>
-        </label>
-
-        <div id="upiTxnWrap" class="cart-note-wrap hidden">
-          <label for="upiTxnInput">UPI Transaction ID / Ref (attach screenshot in WhatsApp)</label>
-          <input type="text" id="upiTxnInput" class="filter-input" placeholder="e.g. 435128901234" />
-        </div>
-
         <p id="cartValidationMsg" class="cart-validation-msg hidden"></p>
-
-        <div class="cart-checkout-stack">
-          <a id="upiPayBtn" href="#" target="_blank" rel="noopener noreferrer" class="upi-pay-btn">
-            Pre-Pay via UPI (<span id="upiPayLabel">₹0</span>)
-          </a>
-          <div class="cart-footer-actions">
-            <button type="button" id="clearCartBtn" class="btn-outline">Clear</button>
-            <a id="whatsappCheckoutBtn" href="#" target="_blank" rel="noopener noreferrer" class="whatsapp-checkout-btn">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M12.031 2c-5.516 0-9.969 4.453-9.969 9.969 0 1.766.469 3.484 1.344 5l-1.406 5.156 5.281-1.375c1.469.797 3.109 1.219 4.75 1.219 5.516 0 9.969-4.453 9.969-9.969S17.547 2 12.031 2zm5.813 14.125c-.25.703-1.438 1.344-2 1.422-.516.078-1.172.109-1.891-.125-.438-.141-1-.328-1.719-.641-3.016-1.313-4.984-4.359-5.141-4.563-.141-.203-1.234-1.641-1.234-3.125s.781-2.219 1.063-2.516c.281-.297.609-.375.813-.375.203 0 .406.016.578.016.188 0 .438-.078.688.516.25.609.859 2.094.938 2.25.078.156.125.344.031.547-.094.203-.141.328-.281.5-.141.172-.297.375-.422.5-.141.141-.297.297-.125.594.172.297.766 1.266 1.641 2.047 1.125 1 2.078 1.313 2.375 1.453.297.141.469.125.641-.078.172-.203.75-.875.953-1.172.203-.297.406-.25.672-.156.266.094 1.703.797 2 .953.297.156.484.219.563.344.078.125.078.734-.172 1.438z"/>
-              </svg>
-              Send Order on WhatsApp
-            </a>
-          </div>
+        <div class="cart-footer-actions" style="margin-top:6px;">
+          <button type="button" id="clearCartBtn" class="btn-outline full-width">Clear All Carts</button>
         </div>
       </div>
     </aside>
@@ -556,6 +476,15 @@
 
   <!-- Mobile Bottom App Navigation -->
   <nav class="mobile-bottom-nav" aria-label="Mobile Navigation">
+    <button type="button" class="mob-nav-btn" data-view="catalogue">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="3" width="7" height="7"></rect>
+        <rect x="14" y="3" width="7" height="7"></rect>
+        <rect x="14" y="14" width="7" height="7"></rect>
+        <rect x="3" y="14" width="7" height="7"></rect>
+      </svg>
+      <span>Catalogue</span>
+    </button>
     <button type="button" class="mob-nav-btn active" data-view="storefront">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
@@ -577,13 +506,6 @@
         <line x1="8" y1="12" x2="16" y2="12"></line>
       </svg>
       <span>Sell</span>
-    </button>
-    <button type="button" class="mob-nav-btn" data-view="admin">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="12" cy="12" r="3"></circle>
-        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-      </svg>
-      <span>Admin</span>
     </button>
     <button type="button" class="mob-nav-btn" id="mobCartNavBtn">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">

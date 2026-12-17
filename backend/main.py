@@ -45,6 +45,7 @@ class StoreCreate(BaseModel):
     whatsapp: str
     upiId: str
     mapsUrl: str
+    pin: str = "1234"
     supportsDelivery: bool = True
     supportsTakeaway: bool = True
     productIds: List[str] = []
@@ -56,10 +57,21 @@ class StorePatch(BaseModel):
     whatsapp: Optional[str] = None
     upiId: Optional[str] = None
     mapsUrl: Optional[str] = None
+    pin: Optional[str] = None
     supportsDelivery: Optional[bool] = None
     supportsTakeaway: Optional[bool] = None
     isActive: Optional[bool] = None
     productIds: Optional[List[str]] = None
+
+
+class ShopkeeperLogin(BaseModel):
+    storeSlug: str
+    pin: str
+
+
+class StoreProductToggle(BaseModel):
+    product_id: str
+    action: str = "add"  # add | remove
 
 
 class ProductUpsert(BaseModel):
@@ -269,12 +281,55 @@ def search_products(
     }
 
 
+def _public_store(store: Dict[str, Any]) -> Dict[str, Any]:
+    return {k: v for k, v in store.items() if k != "pin"}
+
+
+def verify_shopkeeper(slug: str, x_shopkeeper_pin: Optional[str], x_admin_pin: Optional[str]) -> Dict[str, Any]:
+    store = db.get_store(slug)
+    if not store:
+        raise HTTPException(status_code=404, detail="Store not found")
+    expected_pin = str(store.get("pin") or "1234")
+    if x_admin_pin == ADMIN_PIN or (x_shopkeeper_pin and x_shopkeeper_pin == expected_pin):
+        return store
+    raise HTTPException(status_code=401, detail="Invalid Shopkeeper PIN")
+
+
 @app.get("/api/stores")
 def list_stores(include_inactive: bool = False) -> Dict[str, Any]:
     stores = db.list_stores()
     if not include_inactive:
         stores = [s for s in stores if s.get("isActive", True)]
-    return {"stores": stores}
+    return {"stores": [_public_store(s) for s in stores]}
+
+
+@app.post("/api/shopkeeper/login")
+def shopkeeper_login(payload: ShopkeeperLogin) -> Dict[str, Any]:
+    store = db.get_store(payload.storeSlug)
+    if not store:
+        raise HTTPException(status_code=404, detail="Store not found")
+    expected_pin = str(store.get("pin") or "1234")
+    if payload.pin.strip() != expected_pin and payload.pin.strip() != ADMIN_PIN:
+        raise HTTPException(status_code=401, detail="Invalid Shopkeeper PIN")
+    return {"ok": True, "store": _public_store(store)}
+
+
+@app.post("/api/shopkeeper/stores/{slug}/products")
+def shopkeeper_toggle_product(
+    slug: str,
+    payload: StoreProductToggle,
+    x_shopkeeper_pin: Optional[str] = Header(default=None),
+    x_admin_pin: Optional[str] = Header(default=None),
+) -> Dict[str, Any]:
+    store = verify_shopkeeper(slug, x_shopkeeper_pin, x_admin_pin)
+    pid = str(payload.product_id).strip()
+    ids = [str(x) for x in store.get("productIds", [])]
+    if payload.action == "remove":
+        ids = [x for x in ids if x != pid]
+    elif pid and pid not in ids:
+        ids.append(pid)
+    updated = db.upsert_store({**store, "productIds": ids})
+    return {"ok": True, "store": _public_store(updated)}
 
 
 @app.post("/api/stores")
@@ -297,6 +352,7 @@ def register_store(payload: StoreCreate) -> Dict[str, Any]:
         "whatsapp": re.sub(r"\D", "", payload.whatsapp),
         "upiId": payload.upiId.strip(),
         "mapsUrl": payload.mapsUrl.strip(),
+        "pin": (payload.pin or "1234").strip(),
         "lat": coords["lat"],
         "lng": coords["lng"],
         "supportsDelivery": payload.supportsDelivery,
@@ -304,21 +360,24 @@ def register_store(payload: StoreCreate) -> Dict[str, Any]:
         "isActive": True,
         "productIds": product_ids,
     }
-    return db.upsert_store(store)
+    return _public_store(db.upsert_store(store))
 
 
 @app.patch("/api/stores/{slug}")
-def update_store(slug: str, payload: StorePatch) -> Dict[str, Any]:
-    store = db.get_store(slug)
-    if not store:
-        raise HTTPException(status_code=404, detail="Store not found")
+def update_store(
+    slug: str,
+    payload: StorePatch,
+    x_shopkeeper_pin: Optional[str] = Header(default=None),
+    x_admin_pin: Optional[str] = Header(default=None),
+) -> Dict[str, Any]:
+    store = verify_shopkeeper(slug, x_shopkeeper_pin, x_admin_pin)
     patch = payload.model_dump(exclude_none=True)
     if "mapsUrl" in patch:
         coords = parse_coords(patch["mapsUrl"])
         patch["lat"] = coords["lat"]
         patch["lng"] = coords["lng"]
     updated = {**store, **patch}
-    return db.upsert_store(updated)
+    return _public_store(db.upsert_store(updated))
 
 
 @app.get("/api/orders")

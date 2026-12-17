@@ -1615,3 +1615,75 @@ html, body {
   font-weight: 800;
   color: var(--purple-dark);
 }
+
+/* Multi-route nav links & Main Catalogue / Split-Shop Cart */
+a.nav-tab {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.cart-split-banner {
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  color: #9a3412;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+
+.cart-shop-group {
+  border: 1.5px solid var(--border, #e5e7eb);
+  border-radius: 12px;
+  padding: 12px;
+  margin-bottom: 14px;
+  background: #fff;
+}
+
+.cart-shop-group.other-shop {
+  border-color: #f59e0b;
+  background: #fffbeb;
+}
+
+.cart-shop-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--border, #e5e7eb);
+}
+
+.cart-shop-badge {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #ede9fe;
+  color: #5b21b6;
+  white-space: nowrap;
+}
+
+.cart-shop-group.other-shop .cart-shop-badge {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.product-store-tag {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: #5b21b6;
+  background: #f3e8ff;
+  padding: 2px 7px;
+  border-radius: 6px;
+  display: inline-block;
+  margin-top: 4px;
+}
+
+.product-store-tag.unlisted {
+  color: #6b7280;
+  background: #f3f4f6;
+}

@@ -36,9 +36,17 @@ const FALLBACK_CATEGORIES = [
 ];
 
 const state = {
-  view: "storefront", // storefront | stores | portal | admin
+  view: "storefront", // catalogue | storefront | stores | portal | admin
   apiMode: false,
   adminPin: sessionStorage.getItem("freshcart_admin_pin") || "",
+  shopkeeperAuth: (() => {
+    try {
+      return JSON.parse(sessionStorage.getItem("freshcart_shopkeeper_auth") || "null");
+    } catch {
+      return null;
+    }
+  })(),
+  shopCheckouts: {},
   settings: { platform_name: "FreshCart", announcement: "", support_whatsapp: "918866697016" },
   orders: loadOrders(),
   stores: loadStores(),
@@ -80,6 +88,14 @@ const els = {
     portal: document.getElementById("view-portal"),
     admin: document.getElementById("view-admin"),
   },
+  portalLockCard: document.getElementById("portalLockCard"),
+  portalLoginForm: document.getElementById("portalLoginForm"),
+  portalLoginStoreSelect: document.getElementById("portalLoginStoreSelect"),
+  portalPinInput: document.getElementById("portalPinInput"),
+  portalAuthError: document.getElementById("portalAuthError"),
+  portalDashboard: document.getElementById("portalDashboard"),
+  portalStoreTitle: document.getElementById("portalStoreTitle"),
+  portalLogoutBtn: document.getElementById("portalLogoutBtn"),
   announcementBar: document.getElementById("announcementBar"),
   adminLockCard: document.getElementById("adminLockCard"),
   adminLoginForm: document.getElementById("adminLoginForm"),
@@ -157,17 +173,6 @@ const els = {
   detectLocationBtn: document.getElementById("detectLocationBtn"),
   locationStatusText: document.getElementById("locationStatusText"),
   storesDirectoryGrid: document.getElementById("storesDirectoryGrid"),
-  registerStoreForm: document.getElementById("registerStoreForm"),
-  regStoreName: document.getElementById("regStoreName"),
-  regStoreHandle: document.getElementById("regStoreHandle"),
-  regStoreArea: document.getElementById("regStoreArea"),
-  regStoreWhatsapp: document.getElementById("regStoreWhatsapp"),
-  regStoreUpi: document.getElementById("regStoreUpi"),
-  regStoreMaps: document.getElementById("regStoreMaps"),
-  regSupportsDelivery: document.getElementById("regSupportsDelivery"),
-  regSupportsTakeaway: document.getElementById("regSupportsTakeaway"),
-  regIncludeCommon: document.getElementById("regIncludeCommon"),
-  regSuccessBox: document.getElementById("regSuccessBox"),
   portalStoreSelect: document.getElementById("portalStoreSelect"),
   portalSupportsDelivery: document.getElementById("portalSupportsDelivery"),
   portalSupportsTakeaway: document.getElementById("portalSupportsTakeaway"),
@@ -188,25 +193,9 @@ const els = {
   cartDrawerSubtitle: document.getElementById("cartDrawerSubtitle"),
   cartItemsList: document.getElementById("cartItemsList"),
   cartFooter: document.getElementById("cartFooter"),
-  fulfillmentToggle: document.getElementById("fulfillmentToggle"),
-  fulfillDeliveryBtn: document.getElementById("fulfillDeliveryBtn"),
-  fulfillTakeawayBtn: document.getElementById("fulfillTakeawayBtn"),
-  fulfillBtns: document.querySelectorAll(".fulfill-btn"),
   customerPhoneInput: document.getElementById("customerPhoneInput"),
-  pickupSlotWrap: document.getElementById("pickupSlotWrap"),
-  pickupTimeSelect: document.getElementById("pickupTimeSelect"),
-  orderNoteLabel: document.getElementById("orderNoteLabel"),
-  orderNoteInput: document.getElementById("orderNoteInput"),
-  cartTotalAmount: document.getElementById("cartTotalAmount"),
-  cartSavingsRow: document.getElementById("cartSavingsRow"),
-  upiPaidCheckbox: document.getElementById("upiPaidCheckbox"),
-  upiTxnWrap: document.getElementById("upiTxnWrap"),
-  upiTxnInput: document.getElementById("upiTxnInput"),
   cartValidationMsg: document.getElementById("cartValidationMsg"),
-  upiPayBtn: document.getElementById("upiPayBtn"),
-  upiPayLabel: document.getElementById("upiPayLabel"),
   clearCartBtn: document.getElementById("clearCartBtn"),
-  whatsappCheckoutBtn: document.getElementById("whatsappCheckoutBtn"),
   resetHomeBtn: document.getElementById("resetHomeBtn"),
 };
 
@@ -350,7 +339,15 @@ function cacheProducts(list) {
 }
 
 // View Routing
-function switchView(viewName) {
+const VIEW_PATHS = {
+  catalogue: "/catalogue",
+  storefront: "/storefront",
+  stores: "/stores",
+  portal: "/portal",
+  admin: "/admin",
+};
+
+function switchView(viewName, pushHistory = true) {
   state.view = viewName;
   els.navTabs.forEach((t) => {
     t.classList.toggle("active", t.dataset.view === viewName);
@@ -358,12 +355,29 @@ function switchView(viewName) {
   els.mobNavBtns.forEach((b) => {
     b.classList.toggle("active", b.dataset.view === viewName);
   });
+
+  const activeSectionKey = viewName === "catalogue" ? "storefront" : viewName;
   Object.entries(els.views).forEach(([k, el]) => {
-    el.classList.toggle("hidden", k !== viewName);
+    el.classList.toggle("hidden", k !== activeSectionKey);
   });
 
+  if (pushHistory && window.history && window.history.pushState) {
+    const targetPath =
+      viewName === "storefront" && state.activeStoreSlug
+        ? `/${encodeURIComponent(state.activeStoreSlug)}`
+        : VIEW_PATHS[viewName] || "/";
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState({ view: viewName }, "", targetPath);
+    }
+  }
+
+  if (viewName === "catalogue" || viewName === "storefront") {
+    state.page = 1;
+    renderActiveStoreBanner();
+    loadProducts();
+  }
   if (viewName === "stores") renderStoresDirectory();
-  if (viewName === "portal") renderPortalInventory();
+  if (viewName === "portal") initPortalView();
   if (viewName === "admin") initAdminView();
 }
 
@@ -374,6 +388,11 @@ function syncStoreSelectors() {
   els.storeSwitcherSelect.innerHTML = optionsHtml;
   els.storeSwitcherSelect.value = getActiveStore().slug;
 
+  if (els.portalLoginStoreSelect) {
+    els.portalLoginStoreSelect.innerHTML = optionsHtml;
+    els.portalLoginStoreSelect.value = state.portalStoreSlug || getActiveStore().slug;
+  }
+
   els.portalStoreSelect.innerHTML = optionsHtml;
   if (!state.portalStoreSlug || !state.stores.some((s) => s.slug === state.portalStoreSlug)) {
     state.portalStoreSlug = getActiveStore().slug;
@@ -383,11 +402,23 @@ function syncStoreSelectors() {
 }
 
 function renderActiveStoreBanner() {
+  if (state.view === "catalogue") {
+    els.activeStoreName.textContent = "Main Catalogue — All Products";
+    els.activeStoreMeta.textContent = "Browse all 11,400+ products. Cart automatically matches a single store when available.";
+    els.activeStoreMapsLink.classList.add("hidden");
+    els.copyStoreLinkBtn.classList.add("hidden");
+    els.storeDeliveryBadge.classList.add("hidden");
+    els.storeTakeawayBadge.classList.add("hidden");
+    syncStoreSelectors();
+    return;
+  }
   const store = getActiveStore();
   state.activeStoreSlug = store.slug;
   els.activeStoreName.textContent = store.name;
   els.activeStoreMeta.textContent = `${store.area} • ${store.productIds.length} products available • UPI: ${store.upiId}`;
   els.activeStoreMapsLink.href = store.mapsUrl || "#";
+  els.activeStoreMapsLink.classList.remove("hidden");
+  els.copyStoreLinkBtn.classList.remove("hidden");
   els.storeDeliveryBadge.classList.toggle("hidden", !store.supportsDelivery);
   els.storeTakeawayBadge.classList.toggle("hidden", !store.supportsTakeaway);
   syncStoreSelectors();
@@ -396,20 +427,9 @@ function renderActiveStoreBanner() {
 function selectStore(slug) {
   const found = state.stores.find((s) => s.slug === slug);
   if (!found) return;
-  if (state.activeStoreSlug && state.activeStoreSlug !== slug && Object.keys(state.cart).length > 0) {
-    // Clear cart when switching stores so checkout always goes to one store
-    state.cart = {};
-    saveCart();
-    renderCartUI();
-  }
   state.activeStoreSlug = found.slug;
-  if (window.history && window.history.replaceState) {
-    window.history.replaceState(null, "", `/${encodeURIComponent(found.slug)}`);
-  }
   state.page = 1;
-  renderActiveStoreBanner();
-  switchView("storefront");
-  loadProducts();
+  switchView("storefront", true);
 }
 
 // Stats & Categories
@@ -553,7 +573,46 @@ async function loadProducts() {
   els.statusBanner.classList.add("hidden");
   updateTitleAndChips();
 
-  // Attempt live search if query is present to enrich cache
+  if (state.view === "catalogue") {
+    try {
+      let data;
+      if (state.query.trim()) {
+        data = await fetchJson(`/search?q=${encodeURIComponent(state.query.trim())}&page=${state.page}&limit=${PAGE_LIMIT}`);
+      } else {
+        const params = new URLSearchParams({ page: String(state.page), limit: String(PAGE_LIMIT) });
+        if (state.l0_cat) params.set("l0_cat", state.l0_cat);
+        if (state.l1_cat) params.set("l1_cat", state.l1_cat);
+        if (state.brand.trim()) params.set("brand", state.brand.trim());
+        if (state.min_price !== "") params.set("min_price", state.min_price);
+        if (state.max_price !== "") params.set("max_price", state.max_price);
+        if (state.in_stock) params.set("in_stock", "1");
+        data = await fetchJson(`/products?${params.toString()}`);
+      }
+      const rows = Array.isArray(data.products) ? data.products : [];
+      cacheProducts(rows);
+      state.products = rows;
+      state.total = Number(data.total ?? data.count ?? rows.length);
+      state.loading = false;
+      renderProducts();
+      renderPagination();
+      els.crossStoreBanner.classList.add("hidden");
+      return;
+    } catch {
+      // Fall back to cached master catalogue if Worker is temporarily unavailable
+    }
+    const allCached = Array.from(state.cachedProducts.values());
+    const matches = allCached.filter((p) => matchesFilters(p, true));
+    state.total = matches.length;
+    const start = (state.page - 1) * PAGE_LIMIT;
+    state.products = matches.slice(start, start + PAGE_LIMIT);
+    state.loading = false;
+    renderProducts();
+    renderPagination();
+    els.crossStoreBanner.classList.add("hidden");
+    return;
+  }
+
+  // Storefront mode: filter by active store
   if (state.query.trim()) {
     try {
       const data = await fetchJson(`/search?q=${encodeURIComponent(state.query.trim())}&page=1&limit=20`);
@@ -633,6 +692,8 @@ function updateTitleAndChips() {
     els.catalogueTitle.textContent = `Search: "${state.query.trim()}"`;
   } else if (state.categorySlug) {
     els.catalogueTitle.textContent = formatSlug(state.categorySlug);
+  } else if (state.view === "catalogue") {
+    els.catalogueTitle.textContent = "Main Catalogue (All Products)";
   } else {
     els.catalogueTitle.textContent = "Store Inventory";
   }
@@ -699,6 +760,13 @@ function renderProducts() {
       const mrp = Number(p.mrp) || price;
       const discount = mrp > price ? Math.round(((mrp - price) / mrp) * 100) : 0;
       const rating = p.rating ? Number(p.rating).toFixed(1) : null;
+      const matchingStores = getStoresForProduct(p.product_id);
+      const storeTagHtml =
+        state.view === "catalogue"
+          ? matchingStores.length > 0
+            ? `<span class="product-store-tag">In ${escapeHtml(matchingStores[0].name)}${matchingStores.length > 1 ? ` +${matchingStores.length - 1}` : ""}</span>`
+            : `<span class="product-store-tag unlisted">Catalogue item</span>`
+          : "";
       return `
         <article class="product-card">
           ${discount > 0 ? `<span class="discount-badge">${discount}% OFF</span>` : ""}
@@ -711,6 +779,7 @@ function renderProducts() {
           </div>
           <h3 class="product-title" data-open-detail="${escapeHtml(p.product_id)}">${escapeHtml(p.product_name)}</h3>
           <div class="product-variant">${escapeHtml(p.variant || "")}</div>
+          ${storeTagHtml}
           <div class="product-footer">
             <div class="price-block">
               <span class="price-now">${formatINR(price)}</span>
@@ -738,7 +807,103 @@ function renderPagination() {
   els.nextPageBtn.disabled = state.page >= totalPages;
 }
 
-// Cart & Checkout (UPI + WhatsApp)
+function getStoresForProduct(productId) {
+  const pid = String(productId);
+  return state.stores.filter((s) => s.isActive !== false && Array.isArray(s.productIds) && s.productIds.includes(pid));
+}
+
+function rebalanceCartStores() {
+  const entries = Object.values(state.cart);
+  if (entries.length === 0) return;
+
+  const activeStore = getActiveStore();
+  // Score every active store by how many cart items it carries (preferring active store on ties)
+  let primaryStore = activeStore;
+  let bestScore = -1;
+  for (const store of state.stores) {
+    if (store.isActive === false) continue;
+    const ids = new Set((store.productIds || []).map(String));
+    const score = entries.reduce((acc, e) => acc + (ids.has(String(e.product.product_id)) ? 1 : 0), 0);
+    if (score > bestScore || (score === bestScore && store.slug === activeStore.slug)) {
+      bestScore = score;
+      primaryStore = store;
+    }
+  }
+
+  const primaryIds = new Set((primaryStore?.productIds || []).map(String));
+  for (const entry of entries) {
+    const pid = String(entry.product.product_id);
+    if (primaryIds.has(pid)) {
+      entry.storeSlug = primaryStore.slug;
+      entry.unlisted = false;
+    } else {
+      const candidates = getStoresForProduct(pid);
+      if (candidates.length > 0) {
+        // Keep previous store if still valid, else pick first matching store
+        const existingValid = candidates.find((s) => s.slug === entry.storeSlug);
+        entry.storeSlug = (existingValid || candidates[0]).slug;
+        entry.unlisted = false;
+      } else {
+        entry.storeSlug = primaryStore?.slug || activeStore.slug;
+        entry.unlisted = true;
+      }
+    }
+  }
+}
+
+function getShopCheckoutState(store) {
+  if (!state.shopCheckouts[store.slug]) {
+    state.shopCheckouts[store.slug] = {
+      fulfillment: store.supportsDelivery ? "delivery" : "takeaway",
+      pickupTime: "In 30 mins",
+      note: "",
+      upiPaid: false,
+      upiTxn: "",
+    };
+  }
+  return state.shopCheckouts[store.slug];
+}
+
+function getGroupedCarts() {
+  rebalanceCartStores();
+  const bySlug = new Map();
+  for (const entry of Object.values(state.cart)) {
+    const slug = entry.storeSlug || getActiveStore().slug;
+    if (!bySlug.has(slug)) bySlug.set(slug, []);
+    bySlug.get(slug).push(entry);
+  }
+  const activeSlug = getActiveStore().slug;
+  const groups = Array.from(bySlug.entries()).map(([slug, items]) => {
+    const store = state.stores.find((s) => s.slug === slug) || getActiveStore();
+    let itemCount = 0;
+    let totalAmount = 0;
+    let totalMrp = 0;
+    for (const e of items) {
+      const qty = e.qty || 0;
+      const price = Number(e.product?.price) || 0;
+      const mrp = Number(e.product?.mrp) || price;
+      itemCount += qty;
+      totalAmount += price * qty;
+      totalMrp += mrp * qty;
+    }
+    return {
+      store,
+      items,
+      itemCount,
+      totalAmount,
+      savings: Math.max(0, totalMrp - totalAmount),
+      hasUnlisted: items.some((x) => x.unlisted),
+    };
+  });
+  // Primary/largest shop first
+  groups.sort((a, b) => {
+    if (b.items.length !== a.items.length) return b.items.length - a.items.length;
+    return a.store.slug === activeSlug ? -1 : 1;
+  });
+  return groups;
+}
+
+// Cart & Checkout (UPI + WhatsApp, Split per Shop)
 function updateCartItem(productId, delta) {
   const id = String(productId);
   const existing = state.cart[id];
@@ -746,9 +911,17 @@ function updateCartItem(productId, delta) {
   if (!product) return;
 
   const nextQty = (existing?.qty || 0) + delta;
-  if (nextQty <= 0) delete state.cart[id];
-  else state.cart[id] = { qty: nextQty, product };
+  if (nextQty <= 0) {
+    delete state.cart[id];
+  } else {
+    const preferredSlug =
+      state.view === "storefront"
+        ? getActiveStore().slug
+        : existing?.storeSlug || getStoresForProduct(id)[0]?.slug || getActiveStore().slug;
+    state.cart[id] = { qty: nextQty, product, storeSlug: preferredSlug };
+  }
 
+  rebalanceCartStores();
   saveCart();
   const slot = els.productGrid.querySelector(`[data-slot-id="${CSS.escape(id)}"]`);
   if (slot) slot.innerHTML = renderActionControl(product);
@@ -772,53 +945,22 @@ function getCartTotals() {
   return { itemCount, totalAmount, savings: Math.max(0, totalMrp - totalAmount) };
 }
 
-function syncFulfillmentOptionsUI(store) {
-  const canDeliver = Boolean(store.supportsDelivery);
-  const canTakeaway = Boolean(store.supportsTakeaway);
-
-  els.fulfillDeliveryBtn.classList.toggle("hidden", !canDeliver);
-  els.fulfillTakeawayBtn.classList.toggle("hidden", !canTakeaway);
-
-  if (canDeliver && !canTakeaway) {
-    state.fulfillment = "delivery";
-  } else if (!canDeliver && canTakeaway) {
-    state.fulfillment = "takeaway";
-  }
-
-  els.fulfillDeliveryBtn.classList.toggle("active", state.fulfillment === "delivery");
-  els.fulfillTakeawayBtn.classList.toggle("active", state.fulfillment === "takeaway");
-  els.pickupSlotWrap.classList.toggle("hidden", state.fulfillment !== "takeaway");
-
-  if (state.fulfillment === "takeaway") {
-    els.orderNoteLabel.textContent = "Pickup Note (optional)";
-    els.orderNoteInput.placeholder = "e.g. Call me 5 mins before ready";
-  } else {
-    els.orderNoteLabel.textContent = "Delivery Address / Note";
-    els.orderNoteInput.placeholder = "e.g. Flat 402, Green Park";
-  }
-}
-
-function buildWhatsAppUrl() {
-  const store = getActiveStore();
+function buildWhatsAppUrlForGroup(group) {
+  const { store, items, itemCount, totalAmount } = group;
+  const cfg = getShopCheckoutState(store);
   const phone = String(store.whatsapp || "918866697016").replace(/\D/g, "");
-  const entries = Object.values(state.cart);
-  const { itemCount, totalAmount } = getCartTotals();
-  const modeLabel = state.fulfillment === "takeaway" ? "Self Takeaway (Pick up when ready)" : "Home Delivery";
-  const customerPhone = els.customerPhoneInput.value.replace(/\D/g, "");
+  const modeLabel = cfg.fulfillment === "takeaway" ? "Self Takeaway (Pick up when ready)" : "Home Delivery";
+  const customerPhone = (els.customerPhoneInput?.value || "").replace(/\D/g, "");
 
   const lines = [
     `Hello *${store.name}*! I would like to place an order:`,
     `Mode: ${modeLabel}`,
   ];
-  if (customerPhone) {
-    lines.push(`Customer Phone: +${customerPhone}`);
-  }
-  if (state.fulfillment === "takeaway") {
-    lines.push(`Preferred Pickup Time: ${els.pickupTimeSelect.value}`);
-  }
+  if (customerPhone) lines.push(`Customer Phone: +${customerPhone}`);
+  if (cfg.fulfillment === "takeaway") lines.push(`Preferred Pickup Time: ${cfg.pickupTime}`);
   lines.push("");
 
-  entries.forEach((entry, idx) => {
+  items.forEach((entry, idx) => {
     const p = entry.product;
     const lineTotal = (Number(p.price) || 0) * entry.qty;
     const variant = p.variant ? ` (${p.variant})` : "";
@@ -829,25 +971,22 @@ function buildWhatsAppUrl() {
   lines.push(`Total Items: ${itemCount}`);
   lines.push(`Total Amount: ${formatINR(totalAmount)}`);
 
-  if (els.upiPaidCheckbox.checked) {
-    const txn = els.upiTxnInput.value.trim();
-    lines.push(`UPI Pre-Payment (${store.upiId}): Paid${txn ? ` (Txn ID: ${txn})` : " (Screenshot attached)"}`);
+  if (cfg.upiPaid) {
+    lines.push(`UPI Pre-Payment (${store.upiId}): Paid${cfg.upiTxn ? ` (Txn ID: ${cfg.upiTxn})` : " (Screenshot attached)"}`);
   } else {
     lines.push(`UPI Pre-Payment (${store.upiId}): Pay on delivery / pending`);
   }
 
-  const note = els.orderNoteInput.value.trim();
-  if (note) {
-    lines.push(`${state.fulfillment === "takeaway" ? "Pickup Note" : "Delivery Address"}: ${note}`);
+  if (cfg.note.trim()) {
+    lines.push(`${cfg.fulfillment === "takeaway" ? "Pickup Note" : "Delivery Address"}: ${cfg.note.trim()}`);
   }
 
   return `https://wa.me/${phone}?text=${encodeURIComponent(lines.join("\n"))}`;
 }
 
 function renderCartUI() {
-  const store = getActiveStore();
   const entries = Object.values(state.cart);
-  const { itemCount, totalAmount, savings } = getCartTotals();
+  const { itemCount, totalAmount } = getCartTotals();
 
   els.headerCartCount.textContent = String(itemCount);
   if (els.mobCartCount) els.mobCartCount.textContent = String(itemCount);
@@ -859,9 +998,8 @@ function renderCartUI() {
     els.floatingCartBar.classList.add("hidden");
   }
 
-  els.cartDrawerSubtitle.textContent = `${store.name} • ${itemCount} ${itemCount === 1 ? "item" : "items"}`;
-
   if (entries.length === 0) {
+    els.cartDrawerSubtitle.textContent = "0 items selected";
     els.cartItemsList.innerHTML = `
       <div class="cart-empty">
         <p style="font-weight: 700; margin-bottom: 6px;">Your cart is empty</p>
@@ -872,39 +1010,97 @@ function renderCartUI() {
     return;
   }
 
+  const groups = getGroupedCarts();
+  els.cartDrawerSubtitle.textContent = `${groups.length} ${groups.length === 1 ? "shop" : "shops"} • ${itemCount} ${itemCount === 1 ? "item" : "items"} • ${formatINR(totalAmount)}`;
   els.cartFooter.classList.remove("hidden");
-  syncFulfillmentOptionsUI(store);
-  els.upiTxnWrap.classList.toggle("hidden", !els.upiPaidCheckbox.checked);
-  els.cartItemsList.innerHTML = entries
-    .map(({ qty, product }) => `
-      <div class="cart-item-row">
-        <img src="${escapeHtml(product.image_url)}" alt="${escapeHtml(product.product_name)}" />
-        <div class="cart-item-info">
-          <div class="cart-item-name">${escapeHtml(product.product_name)}</div>
-          <div class="cart-item-meta">${escapeHtml(product.variant || "")} • ${formatINR(product.price)} each</div>
-          <div class="cart-item-meta"><strong>${formatINR((Number(product.price) || 0) * qty)}</strong></div>
-        </div>
-        <div class="qty-stepper" data-id="${escapeHtml(product.product_id)}">
-          <button type="button" data-action="dec">−</button>
-          <span>${qty}</span>
-          <button type="button" data-action="inc">+</button>
-        </div>
-      </div>
-    `)
-    .join("");
 
-  els.cartTotalAmount.textContent = formatINR(totalAmount);
-  els.upiPayLabel.textContent = formatINR(totalAmount);
-  els.upiPayBtn.href = buildUpiPayUrl(store.upiId, totalAmount);
+  const splitBanner =
+    groups.length > 1
+      ? `<div class="cart-split-banner">Split into <strong>${groups.length} separate shop carts</strong>. Items from a different shop are highlighted below so each shop gets its own checkout.</div>`
+      : "";
 
-  if (savings > 0) {
-    els.cartSavingsRow.textContent = `You save ${formatINR(savings)} on this order`;
-    els.cartSavingsRow.classList.remove("hidden");
-  } else {
-    els.cartSavingsRow.classList.add("hidden");
-  }
+  els.cartItemsList.innerHTML =
+    splitBanner +
+    groups
+      .map((group, idx) => {
+        const { store, items, totalAmount: gTotal, savings } = group;
+        const isOtherShop = idx > 0;
+        const cfg = getShopCheckoutState(store);
+        const canDeliver = Boolean(store.supportsDelivery);
+        const canTakeaway = Boolean(store.supportsTakeaway);
+        if (!canDeliver && canTakeaway) cfg.fulfillment = "takeaway";
+        if (canDeliver && !canTakeaway) cfg.fulfillment = "delivery";
 
-  els.whatsappCheckoutBtn.href = buildWhatsAppUrl();
+        const waUrl = buildWhatsAppUrlForGroup(group);
+        const upiUrl = buildUpiPayUrl(store.upiId, gTotal);
+
+        return `
+          <div class="cart-shop-group ${isOtherShop ? "other-shop" : ""}" data-shop-group="${escapeHtml(store.slug)}">
+            <div class="cart-shop-header">
+              <div>
+                <div style="font-weight:700; font-size:0.95rem;">${escapeHtml(store.name)}</div>
+                <div style="font-size:0.76rem; color:var(--text-muted);">${escapeHtml(store.area)} • ${group.itemCount} item(s)</div>
+              </div>
+              <span class="cart-shop-badge">${isOtherShop ? "Different Shop" : `Shop Cart ${groups.length > 1 ? "#1" : ""}`}</span>
+            </div>
+
+            ${items
+              .map(
+                ({ qty, product, unlisted }) => `
+              <div class="cart-item-row">
+                <img src="${escapeHtml(product.image_url)}" alt="${escapeHtml(product.product_name)}" />
+                <div class="cart-item-info">
+                  <div class="cart-item-name">${escapeHtml(product.product_name)}</div>
+                  <div class="cart-item-meta">${escapeHtml(product.variant || "")} • ${formatINR(product.price)} each</div>
+                  <div class="cart-item-meta"><strong>${formatINR((Number(product.price) || 0) * qty)}</strong>${unlisted ? ' • <span style="color:#b45309;">Catalogue request</span>' : ""}</div>
+                </div>
+                <div class="qty-stepper" data-id="${escapeHtml(product.product_id)}">
+                  <button type="button" data-action="dec">−</button>
+                  <span>${qty}</span>
+                  <button type="button" data-action="inc">+</button>
+                </div>
+              </div>
+            `
+              )
+              .join("")}
+
+            <div class="fulfillment-toggle" style="margin-top:8px;">
+              ${canDeliver ? `<button type="button" class="fulfill-btn ${cfg.fulfillment === "delivery" ? "active" : ""}" data-shop-fulfill="${escapeHtml(store.slug)}" data-mode="delivery">Home Delivery</button>` : ""}
+              ${canTakeaway ? `<button type="button" class="fulfill-btn ${cfg.fulfillment === "takeaway" ? "active" : ""}" data-shop-fulfill="${escapeHtml(store.slug)}" data-mode="takeaway">Self Takeaway</button>` : ""}
+            </div>
+
+            <div class="cart-note-wrap" style="margin-top:8px;">
+              <input type="text" class="filter-input" data-shop-note="${escapeHtml(store.slug)}" value="${escapeHtml(cfg.note)}" placeholder="${cfg.fulfillment === "takeaway" ? "Pickup note (optional)" : "Delivery address / note"}" />
+            </div>
+
+            <div class="cart-summary-row" style="margin-top:8px;">
+              <span>Shop Subtotal</span>
+              <strong>${formatINR(gTotal)}</strong>
+            </div>
+            ${savings > 0 ? `<div class="cart-savings">You save ${formatINR(savings)}</div>` : ""}
+
+            <label class="toggle-row" style="font-size:0.8rem; margin:6px 0;">
+              <input type="checkbox" data-shop-upi-paid="${escapeHtml(store.slug)}" ${cfg.upiPaid ? "checked" : ""} />
+              <span>I paid via UPI (${escapeHtml(store.upiId)})</span>
+            </label>
+            ${
+              cfg.upiPaid
+                ? `<div class="cart-note-wrap"><input type="text" class="filter-input" data-shop-upi-txn="${escapeHtml(store.slug)}" value="${escapeHtml(cfg.upiTxn)}" placeholder="UPI Txn ID (optional)" /></div>`
+                : ""
+            }
+
+            <div class="cart-checkout-stack" style="margin-top:8px;">
+              <a href="${escapeHtml(upiUrl)}" target="_blank" rel="noopener noreferrer" class="upi-pay-btn">
+                Pre-Pay ${escapeHtml(store.name)} (${formatINR(gTotal)})
+              </a>
+              <a href="${escapeHtml(waUrl)}" target="_blank" rel="noopener noreferrer" class="whatsapp-checkout-btn" data-shop-checkout="${escapeHtml(store.slug)}">
+                Send Order to ${escapeHtml(store.name)}
+              </a>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
 }
 
 // Nearby Stores Directory
@@ -1057,11 +1253,17 @@ async function openProductDetail(productId) {
 
 // Event Listeners
 els.navTabs.forEach((tab) => {
-  tab.addEventListener("click", () => switchView(tab.dataset.view));
+  tab.addEventListener("click", (e) => {
+    e.preventDefault();
+    switchView(tab.dataset.view, true);
+  });
+});
+window.addEventListener("popstate", () => {
+  initFromPathOrHash(true);
 });
 els.mobNavBtns.forEach((btn) => {
   btn.addEventListener("click", () => {
-    switchView(btn.dataset.view);
+    switchView(btn.dataset.view, true);
     window.scrollTo({ top: 0, behavior: "smooth" });
   });
 });
@@ -1085,14 +1287,13 @@ els.storeSwitcherSelect.addEventListener("change", () => {
   selectStore(els.storeSwitcherSelect.value);
 });
 
-function goToRegisterStore() {
-  switchView("portal");
-  els.regStoreName.focus();
+function goToPortal() {
+  switchView("portal", true);
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
-els.heroRegisterStoreBtn.addEventListener("click", goToRegisterStore);
-els.dirRegisterStoreBtn.addEventListener("click", goToRegisterStore);
+if (els.heroRegisterStoreBtn) els.heroRegisterStoreBtn.addEventListener("click", goToPortal);
+if (els.dirRegisterStoreBtn) els.dirRegisterStoreBtn.addEventListener("click", goToPortal);
 
 els.retryBtn.addEventListener("click", () => {
   warmMasterCatalogue().then(() => loadProducts());
@@ -1271,94 +1472,72 @@ els.detectLocationBtn.addEventListener("click", () => {
   );
 });
 
-// Shopkeeper Portal: Register Store
-els.registerStoreForm.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const name = els.regStoreName.value.trim();
-  const customHandle = els.regStoreHandle.value.trim();
-  const area = els.regStoreArea.value.trim();
-  const whatsapp = els.regStoreWhatsapp.value.replace(/\D/g, "");
-  const upiId = els.regStoreUpi.value.trim();
-  const mapsUrl = els.regStoreMaps.value.trim();
-  if (!name || !area || !whatsapp || !upiId || !mapsUrl) return;
+// Shopkeeper Portal Auth & Management (No Register Shop in Portal)
+function initPortalView() {
+  syncStoreSelectors();
+  if (!state.shopkeeperAuth || !state.shopkeeperAuth.storeSlug) {
+    els.portalLockCard.classList.remove("hidden");
+    els.portalDashboard.classList.add("hidden");
+    return;
+  }
+  state.portalStoreSlug = state.shopkeeperAuth.storeSlug;
+  els.portalStoreSelect.value = state.portalStoreSlug;
+  els.portalLockCard.classList.add("hidden");
+  els.portalDashboard.classList.remove("hidden");
+  renderPortalInventory();
+}
 
-  const productIds = els.regIncludeCommon.checked
-    ? Array.from(state.cachedProducts.values())
-        .filter((p) => p.is_common || COMMON_PRODUCTS_PRESET.some((c) => c.product_id === p.product_id))
-        .map((p) => String(p.product_id))
-    : [];
+if (els.portalLoginForm) {
+  els.portalLoginForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const storeSlug = els.portalLoginStoreSelect.value;
+    const pin = els.portalPinInput.value.trim();
+    els.portalAuthError.classList.add("hidden");
 
-  let newStore;
-  if (state.apiMode) {
-    try {
-      newStore = await fetchJson("/api/stores", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name,
-          handle: customHandle,
-          area,
-          whatsapp,
-          upiId,
-          mapsUrl,
-          supportsDelivery: els.regSupportsDelivery.checked,
-          supportsTakeaway: els.regSupportsTakeaway.checked,
-          productIds,
-        }),
-      });
-    } catch (err) {
-      alert(`Failed to register store: ${err.message}`);
+    if (state.apiMode) {
+      try {
+        await fetchJson("/api/shopkeeper/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ storeSlug, pin }),
+        });
+      } catch (err) {
+        els.portalAuthError.textContent = err.message || "Invalid Shopkeeper PIN";
+        els.portalAuthError.classList.remove("hidden");
+        return;
+      }
+    } else if (pin !== "1234") {
+      els.portalAuthError.textContent = "Invalid Shopkeeper PIN (default: 1234)";
+      els.portalAuthError.classList.remove("hidden");
       return;
     }
-  } else {
-    let slug = slugifyStoreName(customHandle || name) || `store-${Date.now()}`;
-    if (state.stores.some((s) => s.slug === slug)) {
-      slug = `${slug}-${Math.floor(100 + Math.random() * 900)}`;
-    }
-    const { lat, lng } = parseCoordsFromMapsUrl(mapsUrl);
-    newStore = {
-      slug,
-      name,
-      area,
-      whatsapp,
-      upiId,
-      mapsUrl,
-      lat,
-      lng,
-      supportsDelivery: els.regSupportsDelivery.checked,
-      supportsTakeaway: els.regSupportsTakeaway.checked,
-      isActive: true,
-      productIds,
-    };
-  }
 
-  state.stores.push(newStore);
-  saveStores(state.stores);
-  state.portalStoreSlug = newStore.slug;
-  syncStoreSelectors();
-  renderPortalInventory();
+    state.shopkeeperAuth = { storeSlug, pin };
+    sessionStorage.setItem("freshcart_shopkeeper_auth", JSON.stringify(state.shopkeeperAuth));
+    els.portalPinInput.value = "";
+    initPortalView();
+  });
+}
 
-  const shareUrl = getStoreShareUrl(newStore.slug);
-  els.regSuccessBox.innerHTML = `
-    <strong>${escapeHtml(name)}</strong> is now registered! Share this storefront link with customers:
-    <code>${escapeHtml(shareUrl)}</code>
-    <button type="button" class="btn-secondary" data-switch-store="${escapeHtml(newStore.slug)}">Open Storefront</button>
-  `;
-  els.regSuccessBox.classList.remove("hidden");
-  els.registerStoreForm.reset();
-  els.regSupportsDelivery.checked = true;
-  els.regSupportsTakeaway.checked = true;
-  els.regIncludeCommon.checked = true;
-});
+if (els.portalLogoutBtn) {
+  els.portalLogoutBtn.addEventListener("click", () => {
+    state.shopkeeperAuth = null;
+    sessionStorage.removeItem("freshcart_shopkeeper_auth");
+    initPortalView();
+  });
+}
 
 async function persistStorePatch(store, patch) {
   Object.assign(store, patch);
   saveStores(state.stores);
   if (state.apiMode) {
     try {
+      const headers = { "Content-Type": "application/json" };
+      if (state.shopkeeperAuth?.pin) headers["X-Shopkeeper-Pin"] = state.shopkeeperAuth.pin;
+      if (state.adminPin) headers["X-Admin-Pin"] = state.adminPin;
       await fetchJson(`/api/stores/${encodeURIComponent(store.slug)}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify(patch),
       });
     } catch {
@@ -1448,83 +1627,110 @@ els.cartDrawerBackdrop.addEventListener("click", (e) => {
   if (e.target === els.cartDrawerBackdrop) closeCartDrawer();
 });
 
-els.fulfillBtns.forEach((btn) => {
-  btn.addEventListener("click", () => {
-    state.fulfillment = btn.dataset.fulfill;
-    syncFulfillmentOptionsUI(getActiveStore());
-    els.whatsappCheckoutBtn.href = buildWhatsAppUrl();
-  });
-});
-
 els.customerPhoneInput.addEventListener("input", () => {
   els.cartValidationMsg.classList.add("hidden");
-  els.whatsappCheckoutBtn.href = buildWhatsAppUrl();
+  renderCartUI();
 });
 
-els.pickupTimeSelect.addEventListener("change", () => {
-  els.whatsappCheckoutBtn.href = buildWhatsAppUrl();
-});
-
-els.orderNoteInput.addEventListener("input", () => {
-  els.whatsappCheckoutBtn.href = buildWhatsAppUrl();
-});
-
-els.upiPaidCheckbox.addEventListener("change", () => {
-  els.upiTxnWrap.classList.toggle("hidden", !els.upiPaidCheckbox.checked);
-  els.whatsappCheckoutBtn.href = buildWhatsAppUrl();
-});
-
-els.upiTxnInput.addEventListener("input", () => {
-  els.whatsappCheckoutBtn.href = buildWhatsAppUrl();
-});
-
-els.whatsappCheckoutBtn.addEventListener("click", (e) => {
-  const customerPhone = els.customerPhoneInput.value.replace(/\D/g, "");
-  if (customerPhone.length < 10) {
-    e.preventDefault();
-    els.cartValidationMsg.textContent = "Please enter your 10+ digit WhatsApp / phone number before ordering.";
-    els.cartValidationMsg.classList.remove("hidden");
-    els.customerPhoneInput.focus();
+els.cartItemsList.addEventListener("click", (e) => {
+  const fulfillBtn = e.target.closest("[data-shop-fulfill]");
+  if (fulfillBtn) {
+    const slug = fulfillBtn.dataset.shopFulfill;
+    const store = state.stores.find((s) => s.slug === slug);
+    if (!store) return;
+    getShopCheckoutState(store).fulfillment = fulfillBtn.dataset.mode;
+    renderCartUI();
     return;
   }
 
-  els.cartValidationMsg.classList.add("hidden");
-  els.whatsappCheckoutBtn.href = buildWhatsAppUrl();
+  const checkoutBtn = e.target.closest("[data-shop-checkout]");
+  if (checkoutBtn) {
+    const customerPhone = els.customerPhoneInput.value.replace(/\D/g, "");
+    if (customerPhone.length < 10) {
+      e.preventDefault();
+      els.cartValidationMsg.textContent = "Please enter your 10+ digit WhatsApp / phone number before ordering.";
+      els.cartValidationMsg.classList.remove("hidden");
+      els.customerPhoneInput.focus();
+      return;
+    }
 
-  const store = getActiveStore();
-  const { itemCount, totalAmount } = getCartTotals();
-  const orderPayload = {
-    storeSlug: store.slug,
-    customerPhone,
-    fulfillment: state.fulfillment,
-    totalAmount,
-    summary: `${itemCount} item(s)${state.fulfillment === "takeaway" ? ` • Pickup: ${els.pickupTimeSelect.value}` : ""}`,
-    upiTxn: els.upiPaidCheckbox.checked ? els.upiTxnInput.value.trim() : "",
-    note: els.orderNoteInput.value.trim(),
-    items: Object.values(state.cart).map((x) => ({
-      product_id: x.product.product_id,
-      product_name: x.product.product_name,
-      qty: x.qty,
-      price: x.product.price,
-    })),
-  };
+    const slug = checkoutBtn.dataset.shopCheckout;
+    const group = getGroupedCarts().find((g) => g.store.slug === slug);
+    if (!group) return;
 
-  if (state.apiMode) {
-    fetchJson("/api/orders", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(orderPayload),
-    }).catch(() => {});
+    els.cartValidationMsg.classList.add("hidden");
+    checkoutBtn.href = buildWhatsAppUrlForGroup(group);
+
+    const cfg = getShopCheckoutState(group.store);
+    const orderPayload = {
+      storeSlug: group.store.slug,
+      customerPhone,
+      fulfillment: cfg.fulfillment,
+      totalAmount: group.totalAmount,
+      summary: `${group.itemCount} item(s)${cfg.fulfillment === "takeaway" ? ` • Pickup: ${cfg.pickupTime}` : ""}`,
+      upiTxn: cfg.upiPaid ? cfg.upiTxn.trim() : "",
+      note: cfg.note.trim(),
+      items: group.items.map((x) => ({
+        product_id: x.product.product_id,
+        product_name: x.product.product_name,
+        qty: x.qty,
+        price: x.product.price,
+      })),
+    };
+
+    if (state.apiMode) {
+      fetchJson("/api/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(orderPayload),
+      }).catch(() => {});
+    }
+
+    const orders = loadOrders();
+    orders.push({
+      id: `ord-${Date.now()}`,
+      ...orderPayload,
+      status: "pending",
+      createdAt: new Date().toISOString(),
+    });
+    saveOrders(orders);
+  }
+});
+
+els.cartItemsList.addEventListener("input", (e) => {
+  const noteInput = e.target.closest("[data-shop-note]");
+  if (noteInput) {
+    const store = state.stores.find((s) => s.slug === noteInput.dataset.shopNote);
+    if (store) {
+      getShopCheckoutState(store).note = noteInput.value;
+      const group = getGroupedCarts().find((g) => g.store.slug === store.slug);
+      const btn = els.cartItemsList.querySelector(`[data-shop-checkout="${CSS.escape(store.slug)}"]`);
+      if (group && btn) btn.href = buildWhatsAppUrlForGroup(group);
+    }
+    return;
   }
 
-  const orders = loadOrders();
-  orders.push({
-    id: `ord-${Date.now()}`,
-    ...orderPayload,
-    status: "pending",
-    createdAt: new Date().toISOString(),
-  });
-  saveOrders(orders);
+  const txnInput = e.target.closest("[data-shop-upi-txn]");
+  if (txnInput) {
+    const store = state.stores.find((s) => s.slug === txnInput.dataset.shopUpiTxn);
+    if (store) {
+      getShopCheckoutState(store).upiTxn = txnInput.value;
+      const group = getGroupedCarts().find((g) => g.store.slug === store.slug);
+      const btn = els.cartItemsList.querySelector(`[data-shop-checkout="${CSS.escape(store.slug)}"]`);
+      if (group && btn) btn.href = buildWhatsAppUrlForGroup(group);
+    }
+  }
+});
+
+els.cartItemsList.addEventListener("change", (e) => {
+  const paidBox = e.target.closest("[data-shop-upi-paid]");
+  if (paidBox) {
+    const store = state.stores.find((s) => s.slug === paidBox.dataset.shopUpiPaid);
+    if (store) {
+      getShopCheckoutState(store).upiPaid = paidBox.checked;
+      renderCartUI();
+    }
+  }
 });
 
 els.clearCartBtn.addEventListener("click", () => {
@@ -1826,12 +2032,25 @@ els.adminOrdersList.addEventListener("change", async (e) => {
 });
 
 // Boot
-function initFromPathOrHash() {
+function initFromPathOrHash(applySwitch = false) {
   const pathSlug = decodeURIComponent(window.location.pathname.replace(/^\/+|\/+$/g, ""));
-  if (pathSlug && state.stores.some((s) => s.slug === pathSlug)) {
+  let targetView = "storefront";
+
+  if (pathSlug === "catalogue") {
+    targetView = "catalogue";
+  } else if (pathSlug === "stores") {
+    targetView = "stores";
+  } else if (pathSlug === "portal") {
+    targetView = "portal";
+  } else if (pathSlug === "admin") {
+    targetView = "admin";
+  } else if (pathSlug === "storefront") {
+    targetView = "storefront";
+  } else if (pathSlug && state.stores.some((s) => s.slug === pathSlug)) {
     state.activeStoreSlug = pathSlug;
-    return;
+    targetView = "storefront";
   }
+
   const hash = window.location.hash || "";
   const storeMatch = hash.match(/store=([^&]+)/);
   if (storeMatch) {
@@ -1842,6 +2061,12 @@ function initFromPathOrHash() {
   }
   if (!state.activeStoreSlug && state.stores.length) {
     state.activeStoreSlug = state.stores[0].slug;
+  }
+
+  if (applySwitch) {
+    switchView(targetView, false);
+  } else {
+    state.view = targetView;
   }
 }
 
@@ -1863,11 +2088,10 @@ async function bootApp() {
     state.apiMode = false;
   }
 
-  initFromPathOrHash();
-  renderActiveStoreBanner();
+  initFromPathOrHash(false);
   renderCartUI();
   await warmMasterCatalogue();
-  loadProducts();
+  switchView(state.view, false);
   loadStats();
   loadCategories();
 }
