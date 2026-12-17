@@ -58,6 +58,9 @@ const state = {
   categories: [],
   page: 1,
   total: 0,
+  hasMore: true,
+  loadingMore: false,
+  curatedLists: [],
   query: "",
   l0_cat: "",
   l1_cat: "",
@@ -166,10 +169,7 @@ const els = {
   statusBannerText: document.getElementById("statusBannerText"),
   retryBtn: document.getElementById("retryBtn"),
   productGrid: document.getElementById("productGrid"),
-  paginationBar: document.getElementById("paginationBar"),
-  prevPageBtn: document.getElementById("prevPageBtn"),
-  nextPageBtn: document.getElementById("nextPageBtn"),
-  pageIndicator: document.getElementById("pageIndicator"),
+  scrollSentinel: document.getElementById("scrollSentinel"),
   detectLocationBtn: document.getElementById("detectLocationBtn"),
   locationStatusText: document.getElementById("locationStatusText"),
   storesDirectoryGrid: document.getElementById("storesDirectoryGrid"),
@@ -177,10 +177,19 @@ const els = {
   portalSupportsDelivery: document.getElementById("portalSupportsDelivery"),
   portalSupportsTakeaway: document.getElementById("portalSupportsTakeaway"),
   portalOrdersList: document.getElementById("portalOrdersList"),
-  addCommonPresetBtn: document.getElementById("addCommonPresetBtn"),
+  portalCuratedLists: document.getElementById("portalCuratedLists"),
+  portalChangePinForm: document.getElementById("portalChangePinForm"),
+  portalCurrentPin: document.getElementById("portalCurrentPin"),
+  portalNewPin: document.getElementById("portalNewPin"),
+  portalPinMsg: document.getElementById("portalPinMsg"),
   portalCatalogueSearch: document.getElementById("portalCatalogueSearch"),
   portalSelectedCount: document.getElementById("portalSelectedCount"),
   portalInventoryList: document.getElementById("portalInventoryList"),
+  adminListForm: document.getElementById("adminListForm"),
+  admListName: document.getElementById("admListName"),
+  admListDesc: document.getElementById("admListDesc"),
+  admListPids: document.getElementById("admListPids"),
+  adminListsContainer: document.getElementById("adminListsContainer"),
   floatingCartBar: document.getElementById("floatingCartBar"),
   floatingCartItems: document.getElementById("floatingCartItems"),
   floatingCartTotal: document.getElementById("floatingCartTotal"),
@@ -568,14 +577,23 @@ async function warmMasterCatalogue() {
   }
 }
 
-async function loadProducts() {
-  state.loading = true;
-  els.statusBanner.classList.add("hidden");
-  updateTitleAndChips();
+async function loadProducts(append = false) {
+  if (append && (state.loadingMore || !state.hasMore)) return;
+  if (append) {
+    state.loadingMore = true;
+    if (els.scrollSentinel) els.scrollSentinel.textContent = "Loading more products...";
+  } else {
+    state.loading = true;
+    state.page = 1;
+    state.hasMore = true;
+    els.statusBanner.classList.add("hidden");
+    updateTitleAndChips();
+  }
 
-  if (state.view === "catalogue") {
-    try {
-      let data;
+  const store = getActiveStore();
+  try {
+    let data;
+    if (state.view === "catalogue") {
       if (state.query.trim()) {
         data = await fetchJson(`/search?q=${encodeURIComponent(state.query.trim())}&page=${state.page}&limit=${PAGE_LIMIT}`);
       } else {
@@ -588,51 +606,46 @@ async function loadProducts() {
         if (state.in_stock) params.set("in_stock", "1");
         data = await fetchJson(`/products?${params.toString()}`);
       }
-      const rows = Array.isArray(data.products) ? data.products : [];
-      cacheProducts(rows);
-      state.products = rows;
-      state.total = Number(data.total ?? data.count ?? rows.length);
-      state.loading = false;
-      renderProducts();
-      renderPagination();
-      els.crossStoreBanner.classList.add("hidden");
-      return;
-    } catch {
-      // Fall back to cached master catalogue if Worker is temporarily unavailable
+    } else {
+      const params = new URLSearchParams({ page: String(state.page), limit: String(PAGE_LIMIT) });
+      if (state.l0_cat) params.set("l0_cat", state.l0_cat);
+      if (state.l1_cat) params.set("l1_cat", state.l1_cat);
+      if (state.brand.trim()) params.set("brand", state.brand.trim());
+      if (state.min_price !== "") params.set("min_price", state.min_price);
+      if (state.max_price !== "") params.set("max_price", state.max_price);
+      if (state.in_stock) params.set("in_stock", "1");
+      if (state.query.trim()) params.set("q", state.query.trim());
+      data = await fetchJson(`/stores/${encodeURIComponent(store.slug)}/products?${params.toString()}`);
     }
-    const allCached = Array.from(state.cachedProducts.values());
-    const matches = allCached.filter((p) => matchesFilters(p, true));
-    state.total = matches.length;
-    const start = (state.page - 1) * PAGE_LIMIT;
-    state.products = matches.slice(start, start + PAGE_LIMIT);
+
+    const rows = Array.isArray(data.products) ? data.products : [];
+    cacheProducts(rows);
+    state.total = Number(data.total ?? data.count ?? rows.length);
+    state.products = append ? [...state.products, ...rows] : rows;
+    state.hasMore = rows.length >= PAGE_LIMIT && state.products.length < state.total;
     state.loading = false;
+    state.loadingMore = false;
     renderProducts();
     renderPagination();
-    els.crossStoreBanner.classList.add("hidden");
+    if (state.view !== "catalogue") renderCrossStoreAvailability(state.products);
     return;
-  }
-
-  // Storefront mode: filter by active store
-  if (state.query.trim()) {
-    try {
-      const data = await fetchJson(`/search?q=${encodeURIComponent(state.query.trim())}&page=1&limit=20`);
-      if (Array.isArray(data.products)) cacheProducts(data.products);
-    } catch {
-      // Live API may be at read limit; continue with cached + common catalogue
-    }
+  } catch {
+    // Fall back to cached products if offline
   }
 
   const allCached = Array.from(state.cachedProducts.values());
-  const storeMatches = allCached.filter((p) => matchesFilters(p, false));
-
+  const storeMatches = allCached.filter((p) => matchesFilters(p, state.view === "catalogue"));
   state.total = storeMatches.length;
   const start = (state.page - 1) * PAGE_LIMIT;
-  state.products = storeMatches.slice(start, start + PAGE_LIMIT);
+  const slice = storeMatches.slice(start, start + PAGE_LIMIT);
+  state.products = append ? [...state.products, ...slice] : slice;
+  state.hasMore = state.products.length < state.total;
   state.loading = false;
+  state.loadingMore = false;
 
   renderProducts();
   renderPagination();
-  renderCrossStoreAvailability(storeMatches);
+  if (state.view !== "catalogue") renderCrossStoreAvailability(state.products);
 }
 
 function renderCrossStoreAvailability(storeMatches) {
@@ -796,15 +809,14 @@ function renderProducts() {
 }
 
 function renderPagination() {
-  const totalPages = Math.max(1, Math.ceil(state.total / PAGE_LIMIT));
-  if (state.total <= PAGE_LIMIT) {
-    els.paginationBar.classList.add("hidden");
+  if (!els.scrollSentinel) return;
+  if (state.products.length === 0) {
+    els.scrollSentinel.textContent = "";
     return;
   }
-  els.paginationBar.classList.remove("hidden");
-  els.pageIndicator.textContent = `Page ${state.page} of ${totalPages}`;
-  els.prevPageBtn.disabled = state.page <= 1;
-  els.nextPageBtn.disabled = state.page >= totalPages;
+  els.scrollSentinel.textContent = state.hasMore
+    ? "Scroll down for more products..."
+    : `Showing all ${state.products.length} products`;
 }
 
 function getStoresForProduct(productId) {
@@ -1168,7 +1180,33 @@ function renderPortalOrders(store) {
     .join("");
 }
 
-function renderPortalInventory() {
+async function loadCuratedLists() {
+  try {
+    const data = await fetchJson("/lists");
+    state.curatedLists = Array.isArray(data.lists) ? data.lists : [];
+  } catch {
+    state.curatedLists = [];
+  }
+}
+
+function renderPortalCuratedLists() {
+  if (!els.portalCuratedLists) return;
+  if (!state.curatedLists.length) {
+    els.portalCuratedLists.innerHTML = `<span style="font-size:0.82rem; color:var(--text-muted);">No curated lists created by Admin yet.</span>`;
+    return;
+  }
+  els.portalCuratedLists.innerHTML = state.curatedLists
+    .map(
+      (list) => `
+      <button type="button" class="btn-secondary" data-import-list="${escapeHtml(list.id)}" title="${escapeHtml(list.description || "")}">
+        + Import "${escapeHtml(list.name)}" (${list.count})
+      </button>
+    `
+    )
+    .join("");
+}
+
+async function renderPortalInventory() {
   const store =
     state.stores.find((s) => s.slug === els.portalStoreSelect.value) ||
     getActiveStore();
@@ -1177,32 +1215,52 @@ function renderPortalInventory() {
   els.portalSupportsDelivery.checked = Boolean(store.supportsDelivery);
   els.portalSupportsTakeaway.checked = Boolean(store.supportsTakeaway);
   renderPortalOrders(store);
+  await loadCuratedLists();
+  renderPortalCuratedLists();
 
-  const q = els.portalCatalogueSearch.value.trim().toLowerCase();
-  const allProducts = Array.from(state.cachedProducts.values());
-  const filtered = q
-    ? allProducts.filter((p) =>
-        `${p.product_name || ""} ${p.brand || ""} ${p.category_slug || ""}`.toLowerCase().includes(q)
-      )
-    : allProducts;
+  const q = els.portalCatalogueSearch.value.trim();
+  let rows = [];
+  try {
+    const data = q
+      ? await fetchJson(`/search?q=${encodeURIComponent(q)}&page=1&limit=40`)
+      : await fetchJson(`/products?page=1&limit=40`);
+    rows = Array.isArray(data.products) ? data.products : [];
+    cacheProducts(rows);
+  } catch {
+    const allProducts = Array.from(state.cachedProducts.values());
+    const qLow = q.toLowerCase();
+    rows = qLow
+      ? allProducts.filter((p) =>
+          `${p.product_name || ""} ${p.brand || ""} ${p.category_slug || ""}`.toLowerCase().includes(qLow)
+        )
+      : allProducts.slice(0, 40);
+  }
 
   els.portalSelectedCount.textContent = `${store.productIds.length} items in ${store.name}`;
+  const quantities = store.quantities || {};
 
-  els.portalInventoryList.innerHTML = filtered
-    .slice(0, 80)
+  els.portalInventoryList.innerHTML = rows
     .map((p) => {
       const id = String(p.product_id);
       const inStore = store.productIds.includes(id);
+      const qty = quantities[id] ?? 10;
       return `
         <div class="portal-inv-item">
-          <img src="${escapeHtml(p.image_url)}" alt="" />
+          <img src="${escapeHtml(p.image_url)}" onerror="this.onerror=null;this.src='${FALLBACK_IMG_SVG}'" alt="" />
           <div class="portal-inv-info">
             <div class="portal-inv-title">${escapeHtml(p.product_name)}</div>
             <div class="portal-inv-meta">${escapeHtml(p.brand || "")} • ${escapeHtml(p.variant || "")} • ${formatINR(p.price)}</div>
           </div>
-          <button type="button" class="${inStore ? "btn-secondary" : "btn-outline"}" data-toggle-inv="${escapeHtml(id)}">
-            ${inStore ? "In Store ✓" : "+ Add"}
-          </button>
+          ${
+            inStore
+              ? `<div style="display:flex; align-items:center; gap:6px;">
+                   <button type="button" class="btn-outline" style="padding:4px 8px;" data-portal-qty="${escapeHtml(id)}" data-delta="-1">−</button>
+                   <span style="min-width:24px; text-align:center; font-weight:700; font-size:0.85rem;">${qty}</span>
+                   <button type="button" class="btn-outline" style="padding:4px 8px;" data-portal-qty="${escapeHtml(id)}" data-delta="1">+</button>
+                   <button type="button" class="btn-secondary" data-toggle-inv="${escapeHtml(id)}">Remove</button>
+                 </div>`
+              : `<button type="button" class="btn-outline" data-toggle-inv="${escapeHtml(id)}">+ Add</button>`
+          }
         </div>
       `;
     })
@@ -1414,17 +1472,24 @@ els.mobileFilterToggle.addEventListener("click", () => {
   els.filtersSidebar.classList.toggle("open");
 });
 
-els.prevPageBtn.addEventListener("click", () => {
-  if (state.page > 1) {
-    state.page -= 1;
-    loadProducts();
-  }
-});
-
-els.nextPageBtn.addEventListener("click", () => {
-  state.page += 1;
-  loadProducts();
-});
+if (els.scrollSentinel && "IntersectionObserver" in window) {
+  const observer = new IntersectionObserver(
+    (entries) => {
+      if (
+        entries[0]?.isIntersecting &&
+        (state.view === "storefront" || state.view === "catalogue") &&
+        !state.loading &&
+        !state.loadingMore &&
+        state.hasMore
+      ) {
+        state.page += 1;
+        loadProducts(true);
+      }
+    },
+    { rootMargin: "200px" }
+  );
+  observer.observe(els.scrollSentinel);
+}
 
 document.addEventListener("click", (e) => {
   const switchBtn = e.target.closest("[data-switch-store]");
@@ -1587,36 +1652,124 @@ async function updatePortalStoreFulfillment() {
 els.portalSupportsDelivery.addEventListener("change", updatePortalStoreFulfillment);
 els.portalSupportsTakeaway.addEventListener("change", updatePortalStoreFulfillment);
 
-els.addCommonPresetBtn.addEventListener("click", async () => {
-  const store = state.stores.find((s) => s.slug === els.portalStoreSelect.value);
-  if (!store) return;
-  const set = new Set(store.productIds.map(String));
-  for (const p of state.cachedProducts.values()) {
-    if (p.is_common || COMMON_PRODUCTS_PRESET.some((c) => c.product_id === p.product_id)) {
-      set.add(String(p.product_id));
+if (els.portalCuratedLists) {
+  els.portalCuratedLists.addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-import-list]");
+    if (!btn) return;
+    const listId = btn.dataset.importList;
+    const store = state.stores.find((s) => s.slug === els.portalStoreSelect.value);
+    if (!store) return;
+
+    btn.disabled = true;
+    try {
+      const res = await fetchJson(`/shopkeeper/stores/${encodeURIComponent(store.slug)}/import-list`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Shopkeeper-Pin": state.shopkeeperAuth?.pin || "",
+        },
+        body: JSON.stringify({ listId }),
+      });
+      if (res.store) {
+        Object.assign(store, res.store);
+        saveStores(state.stores);
+      }
+      await renderPortalInventory();
+      if (store.slug === getActiveStore().slug) {
+        renderActiveStoreBanner();
+        loadProducts();
+      }
+    } catch (err) {
+      alert(`Import failed: ${err.message}`);
+    } finally {
+      btn.disabled = false;
     }
-  }
-  await persistStorePatch(store, { productIds: Array.from(set) });
-  renderPortalInventory();
-  if (store.slug === getActiveStore().slug) {
-    renderActiveStoreBanner();
-    loadProducts();
-  }
-});
+  });
+}
+
+if (els.portalChangePinForm) {
+  els.portalChangePinForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const storeSlug = els.portalStoreSelect.value;
+    const currentPin = els.portalCurrentPin.value.trim();
+    const newPin = els.portalNewPin.value.trim();
+    els.portalPinMsg.textContent = "Updating...";
+    try {
+      await fetchJson("/shopkeeper/change-pin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ storeSlug, currentPin, newPin }),
+      });
+      state.shopkeeperAuth = { storeSlug, pin: newPin };
+      sessionStorage.setItem("freshcart_shopkeeper_auth", JSON.stringify(state.shopkeeperAuth));
+      els.portalChangePinForm.reset();
+      els.portalPinMsg.textContent = "PIN updated ✓";
+    } catch (err) {
+      els.portalPinMsg.textContent = err.message || "Failed to update PIN";
+    }
+  });
+}
 
 els.portalInventoryList.addEventListener("click", async (e) => {
+  const qtyBtn = e.target.closest("[data-portal-qty]");
+  const store = state.stores.find((s) => s.slug === els.portalStoreSelect.value);
+  if (!store) return;
+
+  if (qtyBtn) {
+    const id = String(qtyBtn.dataset.portalQty);
+    const delta = Number(qtyBtn.dataset.delta || 0);
+    const currentQty = (store.quantities || {})[id] ?? 10;
+    const nextQty = Math.max(0, currentQty + delta);
+    try {
+      const res = await fetchJson(`/shopkeeper/stores/${encodeURIComponent(store.slug)}/products`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Shopkeeper-Pin": state.shopkeeperAuth?.pin || "",
+        },
+        body: JSON.stringify({ product_id: id, action: "set_qty", quantity: nextQty }),
+      });
+      if (res.store) {
+        Object.assign(store, res.store);
+        saveStores(state.stores);
+      }
+    } catch {
+      // ignore
+    }
+    renderPortalInventory();
+    if (store.slug === getActiveStore().slug) {
+      renderActiveStoreBanner();
+      loadProducts();
+    }
+    return;
+  }
+
   const btn = e.target.closest("[data-toggle-inv]");
   if (!btn) return;
   const id = String(btn.dataset.toggleInv);
-  const store = state.stores.find((s) => s.slug === els.portalStoreSelect.value);
-  if (!store) return;
+  const inStore = store.productIds.includes(id);
 
-  const nextIds = [...store.productIds];
-  const idx = nextIds.indexOf(id);
-  if (idx >= 0) nextIds.splice(idx, 1);
-  else nextIds.push(id);
+  try {
+    const res = await fetchJson(`/shopkeeper/stores/${encodeURIComponent(store.slug)}/products`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Shopkeeper-Pin": state.shopkeeperAuth?.pin || "",
+      },
+      body: JSON.stringify({ product_id: id, action: inStore ? "remove" : "add", quantity: 10 }),
+    });
+    if (res.store) {
+      Object.assign(store, res.store);
+      saveStores(state.stores);
+    }
+  } catch {
+    const nextIds = [...store.productIds];
+    const idx = nextIds.indexOf(id);
+    if (idx >= 0) nextIds.splice(idx, 1);
+    else nextIds.push(id);
+    await persistStorePatch(store, { productIds: nextIds });
+  }
 
-  await persistStorePatch(store, { productIds: nextIds });
   renderPortalInventory();
   if (store.slug === getActiveStore().slug) {
     renderActiveStoreBanner();
@@ -1860,6 +2013,24 @@ function renderAdminLists() {
     )
     .join("");
 
+  if (els.adminListsContainer) {
+    loadCuratedLists().then(() => {
+      els.adminListsContainer.innerHTML = state.curatedLists
+        .map(
+          (l) => `
+          <div class="portal-inv-item">
+            <div class="portal-inv-info">
+              <div class="portal-inv-title">${escapeHtml(l.name)} (${l.count} items)</div>
+              <div class="portal-inv-meta">${escapeHtml(l.description || "")}</div>
+            </div>
+            <button type="button" class="btn-outline" style="height:30px; font-size:0.75rem; color:var(--danger);" data-adm-del-list="${escapeHtml(l.id)}">Delete</button>
+          </div>
+        `
+        )
+        .join("");
+    });
+  }
+
   els.admStoreCount.textContent = String(state.stores.length);
   els.adminStoresList.innerHTML = state.stores
     .map(
@@ -1972,6 +2143,50 @@ els.adminProductForm.addEventListener("submit", async (e) => {
   renderAdminLists();
   loadProducts();
 });
+
+if (els.adminListForm) {
+  els.adminListForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const name = els.admListName.value.trim();
+    const description = els.admListDesc.value.trim();
+    const productIds = els.admListPids.value
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (!name || productIds.length === 0) return;
+
+    try {
+      await fetchJson("/admin/lists", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Admin-Pin": state.adminPin || "1234",
+        },
+        body: JSON.stringify({ name, description, productIds }),
+      });
+      els.adminListForm.reset();
+      renderAdminLists();
+    } catch (err) {
+      alert(`Failed to save list: ${err.message}`);
+    }
+  });
+}
+
+if (els.adminListsContainer) {
+  els.adminListsContainer.addEventListener("click", async (e) => {
+    const delBtn = e.target.closest("[data-adm-del-list]");
+    if (!delBtn) return;
+    try {
+      await fetchJson(`/admin/lists/${encodeURIComponent(delBtn.dataset.admDelList)}`, {
+        method: "DELETE",
+        headers: { "X-Admin-Pin": state.adminPin || "1234" },
+      });
+      renderAdminLists();
+    } catch (err) {
+      alert(`Failed to delete list: ${err.message}`);
+    }
+  });
+}
 
 els.admProdResetBtn.addEventListener("click", () => {
   els.adminProductForm.reset();

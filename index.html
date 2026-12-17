@@ -29,7 +29,6 @@
       </a>
 
       <nav class="main-nav" aria-label="Primary">
-        <a href="/catalogue" class="nav-tab" data-view="catalogue">Main Catalogue</a>
         <a href="/storefront" class="nav-tab active" data-view="storefront">Storefront</a>
         <a href="/stores" class="nav-tab" data-view="stores">Nearby Stores</a>
         <a href="/portal" class="nav-tab" data-view="portal">Shopkeeper Portal</a>
@@ -186,12 +185,8 @@
         <!-- Product Grid -->
         <div id="productGrid" class="product-grid" aria-live="polite"></div>
 
-        <!-- Pagination -->
-        <div id="paginationBar" class="pagination-bar hidden">
-          <button type="button" id="prevPageBtn" class="btn-outline">&larr; Previous</button>
-          <span id="pageIndicator" class="page-indicator">Page 1</span>
-          <button type="button" id="nextPageBtn" class="btn-outline">Next &rarr;</button>
-        </div>
+        <!-- Infinite Scroll Sentinel -->
+        <div id="scrollSentinel" style="height: 24px; text-align:center; color:var(--text-muted); font-size:0.85rem; margin-top:12px;"></div>
       </section>
     </main>
   </div>
@@ -267,17 +262,23 @@
             <div id="portalOrdersList" class="portal-orders-list"></div>
           </div>
 
-          <div class="portal-preset-bar">
-            <div>
-              <strong>Quick Start:</strong> Add our curated <em>Most Common Essentials</em> list in one click.
-            </div>
-            <button type="button" id="addCommonPresetBtn" class="btn-secondary">
-              + Add Common Products
-            </button>
+          <div class="portal-orders-box" style="margin-top: 14px;">
+            <h3 style="margin: 0 0 8px; font-size: 0.96rem;">Import Admin Curated Lists</h3>
+            <div id="portalCuratedLists" style="display:flex; gap:8px; flex-wrap:wrap;"></div>
           </div>
 
-          <div class="portal-search-row">
-            <input type="search" id="portalCatalogueSearch" class="filter-input" placeholder="Filter catalogue items to add/remove..." />
+          <div class="portal-orders-box" style="margin-top: 14px;">
+            <h3 style="margin: 0 0 8px; font-size: 0.96rem;">Change Shopkeeper PIN (4 Digits)</h3>
+            <form id="portalChangePinForm" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+              <input type="password" id="portalCurrentPin" class="filter-input" style="max-width:150px;" placeholder="Current PIN" maxlength="4" required />
+              <input type="password" id="portalNewPin" class="filter-input" style="max-width:150px;" placeholder="New 4-digit PIN" pattern="\d{4}" maxlength="4" required />
+              <button type="submit" class="btn-secondary">Update PIN</button>
+              <span id="portalPinMsg" style="font-size:0.82rem; color:var(--text-muted);"></span>
+            </form>
+          </div>
+
+          <div class="portal-search-row" style="margin-top: 14px;">
+            <input type="search" id="portalCatalogueSearch" class="filter-input" placeholder="Search 11,400+ Cloudflare catalogue to add/manage qty..." />
             <span id="portalSelectedCount" class="results-count">0 items in store</span>
           </div>
 
@@ -411,6 +412,27 @@
             </section>
 
             <section class="portal-card">
+              <h2>Curated Lists for Shopkeepers</h2>
+              <p class="portal-sub">Create product lists that shopkeepers can import in 1 click.</p>
+              <form id="adminListForm" class="portal-form">
+                <div class="form-field">
+                  <label for="admListName">List Name *</label>
+                  <input type="text" id="admListName" class="filter-input" placeholder="e.g. Breakfast & Dairy" required />
+                </div>
+                <div class="form-field">
+                  <label for="admListDesc">Description</label>
+                  <input type="text" id="admListDesc" class="filter-input" placeholder="e.g. Milk, bread, butter & tea" />
+                </div>
+                <div class="form-field">
+                  <label for="admListPids">Product IDs (comma-separated) *</label>
+                  <input type="text" id="admListPids" class="filter-input" placeholder="e.g. 12872, 100633, 101188" required />
+                </div>
+                <button type="submit" class="btn-secondary">Save Curated List</button>
+              </form>
+              <div id="adminListsContainer" class="portal-inventory-list" style="max-height:220px; margin-top:12px;"></div>
+            </section>
+
+            <section class="portal-card">
               <h2>Registered Stores (<span id="admStoreCount">0</span>)</h2>
               <div id="adminStoresList" class="portal-inventory-list" style="max-height:260px;"></div>
             </section>
@@ -476,15 +498,6 @@
 
   <!-- Mobile Bottom App Navigation -->
   <nav class="mobile-bottom-nav" aria-label="Mobile Navigation">
-    <button type="button" class="mob-nav-btn" data-view="catalogue">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <rect x="3" y="3" width="7" height="7"></rect>
-        <rect x="14" y="3" width="7" height="7"></rect>
-        <rect x="14" y="14" width="7" height="7"></rect>
-        <rect x="3" y="14" width="7" height="7"></rect>
-      </svg>
-      <span>Catalogue</span>
-    </button>
     <button type="button" class="mob-nav-btn active" data-view="storefront">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>

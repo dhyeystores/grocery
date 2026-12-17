@@ -32,6 +32,26 @@ class ApiService {
     return Store.fromJson(data['store'] as Map<String, dynamic>);
   }
 
+  Future<void> changePin({
+    required String storeSlug,
+    required String currentPin,
+    required String newPin,
+  }) async {
+    final res = await http.post(
+      Uri.parse('$backendBase/shopkeeper/change-pin'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'storeSlug': storeSlug,
+        'currentPin': currentPin,
+        'newPin': newPin,
+      }),
+    );
+    if (res.statusCode != 200) {
+      final err = jsonDecode(res.body) as Map<String, dynamic>;
+      throw Exception(err['detail'] ?? 'Failed to change PIN');
+    }
+  }
+
   Future<List<CategoryItem>> fetchCategories() async {
     final res = await http.get(Uri.parse('$catalogueBase/categories'));
     if (res.statusCode != 200) {
@@ -73,11 +93,12 @@ class ApiService {
     return list.map((e) => Product.fromJson(e as Map<String, dynamic>)).toList();
   }
 
-  Future<Store> toggleStoreProduct({
+  Future<Store> updateStoreProduct({
     required String storeSlug,
     required String pin,
     required String productId,
-    required bool add,
+    required String action,
+    int? quantity,
   }) async {
     final res = await http.post(
       Uri.parse('$backendBase/shopkeeper/stores/$storeSlug/products'),
@@ -87,11 +108,42 @@ class ApiService {
       },
       body: jsonEncode({
         'product_id': productId,
-        'action': add ? 'add' : 'remove',
+        'action': action,
+        if (quantity != null) 'quantity': quantity,
       }),
     );
     if (res.statusCode != 200) {
       throw Exception('Failed to update store inventory (${res.statusCode})');
+    }
+    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    return Store.fromJson(data['store'] as Map<String, dynamic>);
+  }
+
+  Future<List<CuratedList>> fetchCuratedLists() async {
+    final res = await http.get(Uri.parse('$backendBase/lists'));
+    if (res.statusCode != 200) {
+      throw Exception('Failed to load curated lists');
+    }
+    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    final list = data['lists'] as List<dynamic>? ?? [];
+    return list.map((e) => CuratedList.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
+  Future<Store> importCuratedList({
+    required String storeSlug,
+    required String pin,
+    required String listId,
+  }) async {
+    final res = await http.post(
+      Uri.parse('$backendBase/shopkeeper/stores/$storeSlug/import-list'),
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Shopkeeper-Pin': pin,
+      },
+      body: jsonEncode({'listId': listId}),
+    );
+    if (res.statusCode != 200) {
+      throw Exception('Failed to import list (${res.statusCode})');
     }
     final data = jsonDecode(res.body) as Map<String, dynamic>;
     return Store.fromJson(data['store'] as Map<String, dynamic>);

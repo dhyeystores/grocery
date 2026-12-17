@@ -3,11 +3,7 @@
   "cleanUrls": true,
   "rewrites": [
     {
-      "source": "/api/(.*)",
-      "destination": "/api/index.py"
-    },
-    {
-      "source": "/:slug",
+      "source": "/((?!api/|styles\\.css|app\\.js|store-data\\.js|favicon\\.ico).*)",
       "destination": "/index.html"
     }
   ]

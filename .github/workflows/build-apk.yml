@@ -34,11 +34,14 @@ jobs:
       - name: Generate Android platform files
         run: flutter create . --platforms=android
 
-      - name: Ensure INTERNET permission in AndroidManifest.xml
+      - name: Ensure INTERNET and CAMERA permissions in AndroidManifest.xml
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
           if ! grep -q "android.permission.INTERNET" "$MANIFEST"; then
             sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <application/' "$MANIFEST"
+          fi
+          if ! grep -q "android.permission.CAMERA" "$MANIFEST"; then
+            sed -i 's/<application/<uses-permission android:name="android.permission.CAMERA"\/>\n    <application/' "$MANIFEST"
           fi
 
       - name: Install packages & analyze
